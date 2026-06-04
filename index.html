@@ -988,6 +988,13 @@
     blaetterRauschenPlanen();
     fluesternPlanen();
     schreiPlanen();
+
+    // Audio-Horror-Ereignisse fuer das Boese-Monster-System planen
+    schrittHinterSpielerPlanen();
+    ploetzlicheStilleEreignis();
+    fluesterUmdrehen();
+    naherZweigKrach();
+    fernesKindWeinen();
   }
 
   // Hilfsfunktion: eine endlose Rauschquelle erstellen
@@ -1120,6 +1127,29 @@
     rauschQuelle.stop(jetzt + 0.13);
   }
 
+  // LAUTES ZWEIG-KNACKEN - identisch zu astKnacken, aber deutlich lauter (gain 0.6)
+  // Wird vom Audio-Horror-Ereignis "naher Zweig-Krach" verwendet
+  function lauerKnacken(panX) {
+    if (!audioKontext) return;
+    const jetzt = audioKontext.currentTime;
+    const rauschQuelle = audioKontext.createBufferSource();
+    rauschQuelle.buffer = rauschPuffer;
+    const filter = audioKontext.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 2500;
+    const gain = audioKontext.createGain();
+    gain.gain.setValueAtTime(0.6, jetzt);
+    gain.gain.exponentialRampToValueAtTime(0.001, jetzt + 0.12);
+    const panner = audioKontext.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, panX));
+    rauschQuelle.connect(filter);
+    filter.connect(gain);
+    gain.connect(panner);
+    panner.connect(audioKontext.destination);
+    rauschQuelle.start(jetzt);
+    rauschQuelle.stop(jetzt + 0.13);
+  }
+
   function astKnacksenPlanen() {
     // Plant sich nach dem Abspielen jeweils selbst neu
     const verzoegerung = 20000 + Math.random() * 40000;
@@ -1229,6 +1259,139 @@
     setTimeout(() => {
       if (audioKontext && spielLaeuft && !spielPausiert) fernerSchrei();
       schreiPlanen();
+    }, verzoegerung);
+  }
+
+  // ================================================================
+  // AUDIO-HORROR-EREIGNISSE - seltene, rein akustische Schrecken
+  // Jede Funktion plant sich rekursiv selbst neu (eigene Timeout-Kette)
+  // ================================================================
+
+  // Schritte direkt hinter dem Spieler - 3-5 schnelle tiefe Schlaege
+  function schrittHinterSpielerPlanen() {
+    const verzoegerung = 40000 + Math.random() * 50000;
+    setTimeout(() => {
+      if (audioKontext && spielLaeuft && !spielPausiert) {
+        const anzahl = 3 + Math.floor(Math.random() * 3); // 3-5 Schritte
+        for (let i = 0; i < anzahl; i++) {
+          setTimeout(() => {
+            if (!audioKontext) return;
+            const jetzt = audioKontext.currentTime;
+            const osc = audioKontext.createOscillator();
+            const gain = audioKontext.createGain();
+            const filter = audioKontext.createBiquadFilter();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(80, jetzt);
+            osc.frequency.exponentialRampToValueAtTime(45, jetzt + 0.08);
+            filter.type = 'lowpass';
+            filter.frequency.value = 160;
+            gain.gain.setValueAtTime(0.22, jetzt);
+            gain.gain.exponentialRampToValueAtTime(0.001, jetzt + 0.12);
+            const panner = audioKontext.createStereoPanner();
+            panner.pan.value = 0; // mittig - "hinter dem Spieler"
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(panner);
+            panner.connect(audioKontext.destination);
+            osc.start(jetzt);
+            osc.stop(jetzt + 0.13);
+          }, i * (180 + Math.random() * 80));
+        }
+      }
+      schrittHinterSpielerPlanen();
+    }, verzoegerung);
+  }
+
+  // Ploetzliche Stille - der Wind verstummt fuer 2-3 Sekunden
+  function ploetzlicheStilleEreignis() {
+    const verzoegerung = 60000 + Math.random() * 60000;
+    setTimeout(() => {
+      if (audioKontext && windKnoten && spielLaeuft && !spielPausiert) {
+        const jetzt = audioKontext.currentTime;
+        const halten = 2 + Math.random(); // 2-3 Sekunden Stille
+        windKnoten.gain.cancelScheduledValues(jetzt);
+        windKnoten.gain.setValueAtTime(windKnoten.gain.value, jetzt);
+        windKnoten.gain.linearRampToValueAtTime(0, jetzt + 0.3);
+        windKnoten.gain.setValueAtTime(0, jetzt + 0.3 + halten);
+        windKnoten.gain.linearRampToValueAtTime(0.05, jetzt + 0.3 + halten + 0.5);
+      }
+      ploetzlicheStilleEreignis();
+    }, verzoegerung);
+  }
+
+  // Fluestern "Dreh dich um" - fast mittiges Fluestern plus rueckwaerts-Sweep
+  function fluesterUmdrehen() {
+    const verzoegerung = 70000 + Math.random() * 60000;
+    setTimeout(() => {
+      if (audioKontext && spielLaeuft && !spielPausiert) {
+        if (typeof fluestern === 'function') fluestern(-0.1);
+        // Sehr leiser, rueckwaertig wirkender Sweep
+        const jetzt = audioKontext.currentTime;
+        const osc = audioKontext.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(200, jetzt);
+        osc.frequency.linearRampToValueAtTime(600, jetzt + 0.8);
+        const filter = audioKontext.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 800;
+        const gain = audioKontext.createGain();
+        gain.gain.setValueAtTime(0.0, jetzt);
+        gain.gain.linearRampToValueAtTime(0.018, jetzt + 0.2);
+        gain.gain.linearRampToValueAtTime(0.0, jetzt + 0.8);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioKontext.destination);
+        osc.start(jetzt);
+        osc.stop(jetzt + 0.85);
+      }
+      fluesterUmdrehen();
+    }, verzoegerung);
+  }
+
+  // Naher, lauter Zweig-Krach (direkt neben dem Spieler)
+  function naherZweigKrach() {
+    const verzoegerung = 35000 + Math.random() * 45000;
+    setTimeout(() => {
+      if (audioKontext && spielLaeuft && !spielPausiert) {
+        const seite = Math.random() < 0.5 ? -1 : 1;
+        lauerKnacken(seite * (0.7 + Math.random() * 0.3));
+      }
+      naherZweigKrach();
+    }, verzoegerung);
+  }
+
+  // Fernes Kinderweinen - sehr leise, weit links oder rechts
+  function fernesKindWeinen() {
+    const verzoegerung = 80000 + Math.random() * 70000;
+    setTimeout(() => {
+      if (audioKontext && spielLaeuft && !spielPausiert) {
+        const jetzt = audioKontext.currentTime;
+        const osc = audioKontext.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(350, jetzt);
+        osc.frequency.linearRampToValueAtTime(320, jetzt + 0.8);
+        osc.frequency.linearRampToValueAtTime(355, jetzt + 1.5);
+        const tremolo = audioKontext.createOscillator();
+        tremolo.frequency.value = 5;
+        const tremGain = audioKontext.createGain();
+        tremGain.gain.value = 0.004;
+        tremolo.connect(tremGain);
+        const gain = audioKontext.createGain();
+        gain.gain.setValueAtTime(0.0, jetzt);
+        gain.gain.linearRampToValueAtTime(0.008, jetzt + 0.4);
+        gain.gain.linearRampToValueAtTime(0.0, jetzt + 1.5);
+        tremGain.connect(gain.gain);
+        const panner = audioKontext.createStereoPanner();
+        panner.pan.value = (Math.random() < 0.5 ? -1 : 1) * 0.8;
+        osc.connect(gain);
+        gain.connect(panner);
+        panner.connect(audioKontext.destination);
+        osc.start(jetzt);
+        tremolo.start(jetzt);
+        osc.stop(jetzt + 1.5);
+        tremolo.stop(jetzt + 1.5);
+      }
+      fernesKindWeinen();
     }, verzoegerung);
   }
 
@@ -1832,6 +1995,34 @@
     spawnRichtung: 0,      // fuer Fluestermaedchen: Yaw-Winkel beim Spawn
     glitchTimer: null,     // Bildschirm-Verzerrungs-Timer
     fadeAus: false,        // Entitaet blendet gerade aus
+  };
+
+  // ================================================================
+  // BOESES-MONSTER-SYSTEM - 4 sekundaere Horror-Entitaeten
+  // Voellig getrennt vom Hauptmonster und vom Halluzinations-System.
+  // Beeinflusst niemals Sieg/Niederlage. Nur EINE Entitaet aktiv.
+  // ================================================================
+  const boesesMonsterSystem = {
+    aktiv: null,           // 'baumwanderer' | 'kriechend' | 'hohlerMann' | 'falscheHuette' | null
+    entitaet: null,        // THREE.Group
+    timer: 0,
+    maxZeit: 30,
+    naechsteSpawn: 45 + Math.random() * 30,
+    // Baumwanderer-Zustand
+    baumZiel: null,        // Zielposition
+    baumZielTimer: 0,
+    baumBeobachtet: false,
+    // Kriech-Zustand
+    kriechBurstTimer: 0,
+    kriechPauseTimer: 0,
+    kriechBewegt: false,
+    kriechAbstand: 14,     // Start-Spawn-Abstand, sinkt um 2 pro Spawn
+    kriechGesamtZeit: 0,
+    // HohlerMann-Zustand
+    hohlerFading: false,
+    // FalscheHuette-Zustand
+    falscheHuetteFading: false,
+    falschesLicht: null,   // PointLight-Referenz
   };
 
   // Gemeinsames Material-Konstrukt fuer dunkle Silhouetten
