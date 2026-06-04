@@ -443,6 +443,12 @@
     }
 
     /* Klicken um Maus zu sperren */
+    /* Stoerung - kurze Bildschirm-Verzerrung wenn eine Halluzination verschwindet */
+    #filmkorn.stoerung {
+      opacity: 0.25 !important;
+      animation: kornFlimmern 0.06s steps(8) infinite !important;
+    }
+
     #klickenHinweis {
       position: fixed;
       bottom: 20px;
@@ -1226,6 +1232,33 @@
     }, verzoegerung);
   }
 
+  // WEINEN - sehr leises Kinderweinen fuer den Zerbrochenen Jungen (Halluzination)
+  function weinenGeraeusch() {
+    if (!audioKontext) return;
+    const jetzt = audioKontext.currentTime;
+    const osc = audioKontext.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(350, jetzt);
+    osc.frequency.linearRampToValueAtTime(320, jetzt + 0.8);
+    osc.frequency.linearRampToValueAtTime(355, jetzt + 1.5);
+    const tremolo = audioKontext.createOscillator();
+    tremolo.frequency.value = 5;
+    const tremGain = audioKontext.createGain();
+    tremGain.gain.value = 0.008;
+    tremolo.connect(tremGain);
+    const gain = audioKontext.createGain();
+    gain.gain.setValueAtTime(0.0, jetzt);
+    gain.gain.linearRampToValueAtTime(0.015, jetzt + 0.4);
+    gain.gain.linearRampToValueAtTime(0.0, jetzt + 1.5);
+    tremGain.connect(gain.gain);
+    osc.connect(gain);
+    gain.connect(audioKontext.destination);
+    osc.start(jetzt);
+    tremolo.start(jetzt);
+    osc.stop(jetzt + 1.5);
+    tremolo.stop(jetzt + 1.5);
+  }
+
   // 6. HERZSCHLAG - lauter und schneller als zuvor
   function herzschlagSpielen() {
     if (!audioKontext) return;
@@ -1782,6 +1815,357 @@
   }
   augenBlitzVorbereiten();
 
+  // ================================================================
+  // HALLUZINATIONS-SYSTEM - fluechtige Geister-Entitaeten
+  // 4 Entitaeten: Stiller Junge, Zerbrochener Junge,
+  //               Maedchen im roten Kleid, Fluestermaedchen
+  // ================================================================
+
+  const halluzinatioSystem = {
+    aktiv: null,           // aktiver Entitaetstyp (String) oder null
+    entitaet: null,        // aktuell in der Szene befindliche THREE.Group
+    timer: 0,              // wie lange die Entitaet schon sichtbar ist
+    maxZeit: 3,            // max. Sekunden bis zum automatischen Verschwinden
+    naechsteSpawn: 60,     // Sekunden bis zum naechsten Spawn-Versuch
+    zustandTimer: 0,       // fuer den Friert-Zustand
+    zustand: 'warten',     // 'sichtbar', 'friert', 'warten'
+    spawnRichtung: 0,      // fuer Fluestermaedchen: Yaw-Winkel beim Spawn
+    glitchTimer: null,     // Bildschirm-Verzerrungs-Timer
+    fadeAus: false,        // Entitaet blendet gerade aus
+  };
+
+  // Gemeinsames Material-Konstrukt fuer dunkle Silhouetten
+  function silhouettenMaterial(farbe, emissive, opacity) {
+    return new THREE.MeshStandardMaterial({
+      color: farbe,
+      emissive: emissive,
+      roughness: 1,
+      metalness: 0,
+      transparent: opacity !== undefined,
+      opacity: opacity !== undefined ? opacity : 1,
+    });
+  }
+
+  // --- Entitaets-Builder: Stiller Junge ---
+  function baueStillerJunge() {
+    const g = new THREE.Group();
+    const mat = silhouettenMaterial(0x000000, 0x050505);
+    const koerper = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.9, 7), mat);
+    koerper.position.y = 0.45;
+    g.add(koerper);
+    const kopf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), mat);
+    kopf.position.y = 1.05;
+    g.add(kopf);
+    g.position.y = 0;
+    return g;
+  }
+
+  // --- Entitaets-Builder: Zerbrochener Junge ---
+  function baueZerbrochenerJunge() {
+    const g = new THREE.Group();
+    const mat = silhouettenMaterial(0x000000, 0x050505);
+    const koerper = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 1.0, 7), mat);
+    koerper.position.y = 0.55;
+    koerper.rotation.z = 0.35; // unnatuerlich verdreht
+    g.add(koerper);
+    const kopf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), mat);
+    kopf.position.set(0.18, 1.1, 0);
+    g.add(kopf);
+    // Manchmal kauernd
+    if (Math.random() < 0.5) {
+      g.scale.y = 0.55;
+      g.position.y = 0;
+    }
+    g.position.y = 0;
+    return g;
+  }
+
+  // --- Entitaets-Builder: Maedchen im roten Kleid ---
+  function baueRotesMaedchen() {
+    const g = new THREE.Group();
+    const mat = silhouettenMaterial(0x1a0003, 0x050505);
+    const koerper = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.22, 0.85, 8), mat);
+    koerper.position.y = 0.62;
+    g.add(koerper);
+    // Rockausstellung (umgedrehter Kegel)
+    const rock = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.4, 8), mat);
+    rock.position.y = 0.4;
+    rock.rotation.x = Math.PI; // umgedreht
+    g.add(rock);
+    const kopf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), mat);
+    kopf.position.y = 1.18;
+    g.add(kopf);
+    // Haarvorhang vor dem Gesicht
+    const haarMat = silhouettenMaterial(0x0a0505, 0x000000);
+    const haar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.45, 0.05), haarMat);
+    haar.position.set(0, 1.12, 0.16);
+    g.add(haar);
+    g.position.y = 0;
+    return g;
+  }
+
+  // --- Entitaets-Builder: Fluestermaedchen ---
+  function baueFluesterMaedchen() {
+    const g = new THREE.Group();
+    const mat = silhouettenMaterial(0x000000, 0x050505, 0.25);
+    const koerper = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 1.0, 7), mat);
+    koerper.position.y = 0.5;
+    g.add(koerper);
+    const kopf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), mat);
+    kopf.position.y = 1.12;
+    g.add(kopf);
+    g.position.y = 0;
+    return g;
+  }
+
+  // Prueft per Raycaster-Methode (Skalarprodukt), ob der Spieler die Entitaet ansieht
+  function spielerSchautAufEntitaet(entitaet) {
+    const richtung = new THREE.Vector3();
+    richtung.subVectors(entitaet.position, kamera.position).normalize();
+    const vorwaerts = new THREE.Vector3(0, 0, -1).applyQuaternion(kamera.quaternion);
+    const punkt = vorwaerts.dot(richtung);
+    return punkt > 0.94; // innerhalb von ~20 Grad
+  }
+
+  // Bildschirm-Verzerrung beim Verschwinden einer Entitaet
+  function halluzinationStoerung() {
+    const korn = document.getElementById('filmkorn');
+    const vig = document.getElementById('vignette');
+    korn.classList.add('stoerung');
+    vig.style.opacity = '0.9';
+    setTimeout(() => { korn.classList.remove('stoerung'); }, 400);
+    setTimeout(() => { vig.style.opacity = '0.6'; }, 300);
+  }
+
+  // Entitaet aus der Szene entfernen
+  function halluzinationEntfernen(mitStoerung) {
+    if (halluzinatioSystem.entitaet) {
+      szene.remove(halluzinatioSystem.entitaet);
+      halluzinatioSystem.entitaet = null;
+    }
+    if (mitStoerung) halluzinationStoerung();
+    halluzinatioSystem.aktiv = null;
+    halluzinatioSystem.zustand = 'warten';
+    halluzinatioSystem.timer = 0;
+    halluzinatioSystem.fadeAus = false;
+    // Langer Abklingtimer je nach Typ wird vom Spawner gesetzt
+  }
+
+  // Kamera-Vorwaerts-Vektor auf der Bodenebene
+  function kameraVorwaertsBoden() {
+    const v = new THREE.Vector3(0, 0, -1).applyQuaternion(kamera.quaternion);
+    v.y = 0;
+    if (v.lengthSq() < 0.0001) v.set(Math.sin(spieler.blickWinkelX), 0, Math.cos(spieler.blickWinkelX)).negate();
+    return v.normalize();
+  }
+
+  // Pruefen ob eine Position im direkten Blickfeld liegt (innerhalb 30 Grad)
+  function positionImBlickfeld(pos) {
+    const richtung = new THREE.Vector3(pos.x - kamera.position.x, 0, pos.z - kamera.position.z).normalize();
+    const vorwaerts = kameraVorwaertsBoden();
+    return vorwaerts.dot(richtung) > 0.866; // ~30 Grad
+  }
+
+  // Eine zufaellige Entitaet spawnen
+  function halluzinationSpawnen(abstandZumMonster) {
+    const typen = ['stillerJunge', 'zerbrochenerJunge', 'rotesMaedchen', 'fluesterMaedchen'];
+    // Zerbrochener Junge nur bei Gefahr (Monster < 15)
+    const moeglich = typen.filter(t => t !== 'zerbrochenerJunge' || abstandZumMonster < 15);
+    const typ = moeglich[Math.floor(Math.random() * moeglich.length)];
+
+    let gruppe = null;
+    let pos = new THREE.Vector3();
+    const vorwaerts = kameraVorwaertsBoden();
+
+    if (typ === 'stillerJunge') {
+      gruppe = baueStillerJunge();
+      pos = zufallsPositionUmSpieler(10, 18);
+    } else if (typ === 'zerbrochenerJunge') {
+      gruppe = baueZerbrochenerJunge();
+      // Hinter einem nahen Baum erscheinen
+      const naheBaeume = baeumePositionen.filter(bp => {
+        const d = Math.sqrt((bp.x - spieler.position.x) ** 2 + (bp.z - spieler.position.z) ** 2);
+        return d < 16 && d > 5;
+      });
+      if (naheBaeume.length > 0) {
+        const baum = naheBaeume[Math.floor(Math.random() * naheBaeume.length)];
+        const weg = new THREE.Vector3(baum.x - spieler.position.x, 0, baum.z - spieler.position.z).normalize();
+        pos.set(baum.x + weg.x * 1.2, 0, baum.z + weg.z * 1.2);
+      } else {
+        pos = zufallsPositionUmSpieler(10, 15);
+      }
+    } else if (typ === 'rotesMaedchen') {
+      gruppe = baueRotesMaedchen();
+      // Am Rand des Blickfelds: 60-80 Grad links oder rechts
+      const seite = Math.random() < 0.5 ? 1 : -1;
+      const winkel = (60 + Math.random() * 20) * Math.PI / 180 * seite;
+      const dir = vorwaerts.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), winkel);
+      const dist = 8 + Math.random() * 6;
+      pos.set(spieler.position.x + dir.x * dist, 0, spieler.position.z + dir.z * dist);
+      // Gleitrichtung seitlich merken
+      gruppe.userData.gleitRichtung = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(seite);
+    } else if (typ === 'fluesterMaedchen') {
+      gruppe = baueFluesterMaedchen();
+      // Immer hinter dem Spieler
+      const dist = 8 + Math.random() * 4;
+      pos.set(spieler.position.x - vorwaerts.x * dist, 0, spieler.position.z - vorwaerts.z * dist);
+      halluzinatioSystem.spawnRichtung = spieler.blickWinkelX;
+      if (typeof fluestern === 'function') fluestern(0);
+    }
+
+    // Innerhalb der Weltgrenzen halten
+    pos.x = Math.max(-38, Math.min(38, pos.x));
+    pos.z = Math.max(-38, Math.min(38, pos.z));
+
+    // Niemals direkt im Blickfeld spawnen (ausser rotes Maedchen, das am Rand steht)
+    if (typ !== 'rotesMaedchen' && typ !== 'fluesterMaedchen' && positionImBlickfeld(pos)) {
+      // Spawn ueberspringen, kurzer erneuter Versuch spaeter
+      halluzinatioSystem.naechsteSpawn = 5 + Math.random() * 5;
+      return;
+    }
+
+    gruppe.position.set(pos.x, 0, pos.z);
+    // Entitaet zum Spieler ausrichten
+    gruppe.lookAt(spieler.position.x, 0, spieler.position.z);
+    szene.add(gruppe);
+
+    halluzinatioSystem.entitaet = gruppe;
+    halluzinatioSystem.aktiv = typ;
+    halluzinatioSystem.timer = 0;
+    halluzinatioSystem.zustand = 'sichtbar';
+    halluzinatioSystem.zustandTimer = 0;
+    halluzinatioSystem.fadeAus = false;
+
+    // Typ-spezifische maximale Sichtdauer
+    if (typ === 'zerbrochenerJunge') {
+      halluzinatioSystem.maxZeit = 2 + Math.random() * 2; // 2-4s
+      weinenGeraeusch();
+    } else if (typ === 'rotesMaedchen') {
+      halluzinatioSystem.maxZeit = 8;
+    } else if (typ === 'fluesterMaedchen') {
+      halluzinatioSystem.maxZeit = 8;
+    } else {
+      halluzinatioSystem.maxZeit = 5;
+    }
+  }
+
+  // Abklingzeit nach dem Verschwinden je nach Typ setzen
+  function halluzinationAbklingSetzen(typ) {
+    if (typ === 'stillerJunge') halluzinatioSystem.naechsteSpawn = 90 + Math.random() * 60;
+    else if (typ === 'zerbrochenerJunge') halluzinatioSystem.naechsteSpawn = 75 + Math.random() * 45;
+    else if (typ === 'rotesMaedchen') halluzinatioSystem.naechsteSpawn = 80 + Math.random() * 50;
+    else if (typ === 'fluesterMaedchen') halluzinatioSystem.naechsteSpawn = 60 + Math.random() * 40;
+    else halluzinatioSystem.naechsteSpawn = 60 + Math.random() * 30;
+  }
+
+  // Sanftes Ausblenden der aktuellen Entitaet
+  function halluzinationFade(deltaZeit) {
+    const g = halluzinatioSystem.entitaet;
+    if (!g) return;
+    let fertig = true;
+    g.traverse(obj => {
+      if (obj.material && obj.material.transparent !== undefined) {
+        obj.material.transparent = true;
+        obj.material.opacity = Math.max(0, obj.material.opacity - deltaZeit * 1.2);
+        if (obj.material.opacity > 0.01) fertig = false;
+      }
+    });
+    if (fertig) {
+      const typ = halluzinatioSystem.aktiv;
+      halluzinationEntfernen(false);
+      halluzinationAbklingSetzen(typ);
+    }
+  }
+
+  // Haupt-Update des Halluzinations-Systems
+  function halluzinatioSystemAktualisieren(deltaZeit, abstandZumMonster, abstandZurHuette) {
+    if (!spielLaeuft || spielPausiert || spielBeendet) return;
+
+    // Aktive Entitaet verwalten
+    if (halluzinatioSystem.entitaet) {
+      const g = halluzinatioSystem.entitaet;
+      halluzinatioSystem.timer += deltaZeit;
+      const typ = halluzinatioSystem.aktiv;
+      const schautAn = spielerSchautAufEntitaet(g);
+
+      if (halluzinatioSystem.fadeAus) {
+        halluzinationFade(deltaZeit);
+        return;
+      }
+
+      if (halluzinatioSystem.zustand === 'friert') {
+        halluzinatioSystem.zustandTimer += deltaZeit;
+        if (halluzinatioSystem.zustandTimer >= 1) {
+          halluzinatioSystem.fadeAus = true;
+        }
+        return;
+      }
+
+      // --- Typ-spezifisches Verhalten ---
+      if (typ === 'stillerJunge') {
+        const abstand = g.position.distanceTo(spieler.position);
+        if (abstand < 5 || schautAn) {
+          if (Math.random() < 0.7) {
+            halluzinationEntfernen(true);
+            halluzinationAbklingSetzen(typ);
+          } else {
+            halluzinatioSystem.zustand = 'friert';
+            halluzinatioSystem.zustandTimer = 0;
+          }
+          return;
+        }
+      } else if (typ === 'zerbrochenerJunge') {
+        if (schautAn) {
+          halluzinationEntfernen(true);
+          halluzinationAbklingSetzen(typ);
+          return;
+        }
+      } else if (typ === 'rotesMaedchen') {
+        // Seitliches Gleiten
+        if (g.userData.gleitRichtung) {
+          g.position.addScaledVector(g.userData.gleitRichtung, 0.3 * deltaZeit);
+        }
+        // Sofort verschwinden, wenn der Spieler in ihre Naehe blickt (innerhalb 20 Grad)
+        if (schautAn) {
+          halluzinationEntfernen(true);
+          halluzinationAbklingSetzen(typ);
+          return;
+        }
+      } else if (typ === 'fluesterMaedchen') {
+        // Verschwindet sofort, wenn der Spieler sich mehr als 90 Grad weggedreht hat
+        let diff = Math.abs(spieler.blickWinkelX - halluzinatioSystem.spawnRichtung);
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff)); // normalisieren
+        if (Math.abs(diff) > Math.PI / 2 || schautAn) {
+          halluzinationEntfernen(true);
+          halluzinationAbklingSetzen(typ);
+          return;
+        }
+      }
+
+      // Automatisches Verschwinden nach Ablauf der maximalen Sichtdauer
+      if (halluzinatioSystem.timer >= halluzinatioSystem.maxZeit) {
+        halluzinatioSystem.fadeAus = true;
+      }
+      return;
+    }
+
+    // Kein aktives Event - auf naechsten Spawn warten
+    halluzinatioSystem.naechsteSpawn -= deltaZeit;
+    if (halluzinatioSystem.naechsteSpawn > 0) return;
+
+    // Spawn-Chance anhand der Gefahrenfaktoren bestimmen
+    let chance = 0.5;
+    if (abstandZumMonster < 12) chance += 0.3;
+    if (abstandZurHuette < 15) chance += 0.2;
+    if (lampe.blackoutAktiv || taschenlampe.intensity < 1) chance += 0.1;
+
+    if (Math.random() < chance) {
+      halluzinationSpawnen(abstandZumMonster);
+    } else {
+      halluzinatioSystem.naechsteSpawn = 8 + Math.random() * 8;
+    }
+  }
+
   function eventSystemAktualisieren(deltaZeit, abstandZumMonster) {
     if (!spielLaeuft || spielPausiert || spielBeendet) return;
 
@@ -2079,6 +2463,19 @@
     if (eventSystem.aktivesEvent) eventBeenden();
     eventSystem.naechstesEvent = 30 + Math.random() * 30;
 
+    // Halluzinations-System zuruecksetzen
+    if (halluzinatioSystem.entitaet) {
+      szene.remove(halluzinatioSystem.entitaet);
+      halluzinatioSystem.entitaet = null;
+    }
+    halluzinatioSystem.aktiv = null;
+    halluzinatioSystem.timer = 0;
+    halluzinatioSystem.zustand = 'warten';
+    halluzinatioSystem.zustandTimer = 0;
+    halluzinatioSystem.fadeAus = false;
+    halluzinatioSystem.naechsteSpawn = 60 + Math.random() * 30;
+    document.getElementById('filmkorn').classList.remove('stoerung');
+
     // Lampe zuruecksetzen
     lampe.blackoutAktiv = false;
     lampe.blackoutTimer = 0;
@@ -2266,6 +2663,9 @@
 
     // Scary-Events
     eventSystemAktualisieren(deltaZeit, abstandZumMonster);
+
+    // Halluzinations-Entitaeten
+    halluzinatioSystemAktualisieren(deltaZeit, abstandZumMonster || 999, abstandZurHuette);
 
     // Kamera-Shake bei naher Bedrohung (nach Positionssetzung)
     kameraShake(abstandZumMonster);
