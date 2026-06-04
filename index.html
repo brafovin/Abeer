@@ -49,11 +49,27 @@
       width: 100%; height: 100%;
       pointer-events: none;
       z-index: 40;
-      background: radial-gradient(ellipse at center,
-        rgba(0,0,0,0) 35%,
-        rgba(0,0,0,0.4) 70%,
-        rgba(0,0,0,0.85) 100%);
-      opacity: 0.6;
+      background: radial-gradient(ellipse 70% 65% at center,
+        rgba(0,0,0,0) 30%,
+        rgba(0,0,0,0.35) 60%,
+        rgba(0,0,0,0.75) 85%,
+        rgba(0,0,0,0.95) 100%);
+      opacity: 0.7;
+      transition: opacity 0.6s ease;
+    }
+
+    /* Chromatische Aberration - minimale farbige Randverzerrung */
+    #chromAbber {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 43;
+      opacity: 0;
+      background:
+        radial-gradient(ellipse at 49% 50%, transparent 70%, rgba(255,0,0,0.04) 100%),
+        radial-gradient(ellipse at 51% 50%, transparent 70%, rgba(0,0,255,0.04) 100%);
+      transition: opacity 1s ease;
     }
 
     /* Rote Gefahr-Vignette - waechst bei Endgame-Spannung */
@@ -78,17 +94,18 @@
       width: 200%; height: 200%;
       pointer-events: none;
       z-index: 42;
-      opacity: 0.05;
+      opacity: 0.04;
       background-repeat: repeat;
-      animation: kornFlimmern 0.4s steps(4) infinite;
+      animation: kornFlimmern 0.5s steps(5) infinite;
     }
 
     @keyframes kornFlimmern {
-      0%   { transform: translate(0,0); }
-      25%  { transform: translate(-3%,-2%); }
-      50%  { transform: translate(2%,3%); }
-      75%  { transform: translate(-2%,2%); }
-      100% { transform: translate(3%,-3%); }
+      0%   { transform: translate(0,0)     scale(1.01); }
+      20%  { transform: translate(-2%,-1%) scale(1.0);  }
+      40%  { transform: translate(1%, 2%)  scale(1.01); }
+      60%  { transform: translate(-1%, 1%) scale(1.0);  }
+      80%  { transform: translate(2%,-2%)  scale(1.01); }
+      100% { transform: translate(0,0)     scale(1.0);  }
     }
 
     /* Schwarze Blende fuer Ueberblendungen (Fade durch Schwarz) */
@@ -472,6 +489,7 @@
   <div id="vignette"></div>
   <div id="roteVignette"></div>
   <div id="filmkorn"></div>
+  <div id="chromAbber"></div>
   <div id="blende"></div>
 
   <!-- HUD - wird waehrend des Spiels angezeigt -->
@@ -557,6 +575,15 @@
   let letzteZeit = 0;
   let gesamtZeit = 0; // Gesamte verstrichene Spielzeit in Sekunden
 
+  // Kamera-Bob und Sway-Zustand
+  const kameraBob = {
+    phase: 0,          // laufende Phase der Bob-Welle
+    staerke: 0,        // aktuelle Intensitaet (0 = stehend, 1 = laufend)
+    swayPhase: 0,      // Phase des seitlichen Schwingens
+    letzterY: 0,       // letzter Y-Offset fuer sanften Uebergang
+    letzterX: 0,       // letzter X-Offset
+  };
+
   // ----------------------------------------------------------------
   // THREE.JS GRUNDEINRICHTUNG - Szene, Kamera, Renderer
   // ----------------------------------------------------------------
@@ -609,17 +636,18 @@
   mondLicht.position.set(-25, 60, -20);
   szene.add(mondLicht);
 
-  // Taschenlampe - atmosphaerischer enger Kegel
-  // Schmaler Winkel (PI/10), lange Reichweite (40), hohe Intensitaet (4)
-  const TASCHENLAMPE_BASIS = 4;
-  const taschenlampe = new THREE.SpotLight(0xffffee, TASCHENLAMPE_BASIS, 40, Math.PI / 10, 0.5, 1.5);
+  // Taschenlampe - realistischer Kegel mit weichen Kanten
+  // penumbra 0.7 = sehr weicher Uebergang (kein harter Kreis)
+  const TASCHENLAMPE_BASIS = 3.8;
+  const taschenlampe = new THREE.SpotLight(0xfff8e0, TASCHENLAMPE_BASIS, 38, Math.PI / 9, 0.7, 1.4);
   taschenlampe.castShadow = true;
   taschenlampe.shadow.mapSize.width = 1024;
   taschenlampe.shadow.mapSize.height = 1024;
+  taschenlampe.shadow.bias = -0.002; // reduziert Shadow-Acne
   kamera.add(taschenlampe);
 
-  // Zweites, breiteres Fuelllicht mit sehr geringer Intensitaet (0.3)
-  const fuellLicht = new THREE.SpotLight(0xffffee, 0.3, 18, Math.PI / 4, 0.6, 1.0);
+  // Breites, sehr schwaches Streulicht (simuliert Lichtstreuung im Nebel)
+  const fuellLicht = new THREE.SpotLight(0xfff0cc, 0.22, 14, Math.PI / 3, 0.95, 1.0);
   kamera.add(fuellLicht);
 
   // Ziel-Objekt fuer die Taschenlampe (wohin sie zeigt)
@@ -828,11 +856,16 @@
   tuer.position.set(0, 1, 2.55);
   huettenGruppe.add(tuer);
 
-  // Kleines Licht an der Huette - einladend aber schwach
-  const huettenLicht = new THREE.PointLight(0xff8833, 0.9, 14);
-  huettenLicht.position.set(0, 3, 3);
+  // Warmes Hauptlicht der Huette - golden-orange, einladend
+  const huettenLicht = new THREE.PointLight(0xff9944, 1.1, 16);
+  huettenLicht.position.set(0, 2.5, 2.8);
   huettenGruppe.add(huettenLicht);
-  const HUETTEN_LICHT_BASIS = 0.9;
+  const HUETTEN_LICHT_BASIS = 1.1;
+
+  // Zweites schwaches Innenlicht fuer Tiefe (gruenlich-kalt - etwas unheimlich)
+  const huettenInnenLicht = new THREE.PointLight(0xffcc66, 0.4, 8);
+  huettenInnenLicht.position.set(0, 1.5, 0);
+  huettenGruppe.add(huettenInnenLicht);
 
   // Huette am Zielpunkt platzieren
   huettenGruppe.position.set(0, 0, -30);
@@ -1006,19 +1039,41 @@
   }
 
   // Wind-Geraeusch - Weisses Rauschen durch Bandpass-Filter
+  // Zwei leicht unterschiedliche Filter fuer einen reichhaltigeren Klang
   function windGeraeuschStarten() {
     if (!audioKontext) return;
     const rauschQuelle = rauschQuelleErstellen();
-    const filter = audioKontext.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 400;
-    filter.Q.value = 0.5;
+
+    // Erster Bandpass (tiefer Wind)
+    const filter1 = audioKontext.createBiquadFilter();
+    filter1.type = 'bandpass';
+    filter1.frequency.value = 320;
+    filter1.Q.value = 0.4;
+
+    // Zweiter Bandpass (hoehere Brise)
+    const filter2 = audioKontext.createBiquadFilter();
+    filter2.type = 'bandpass';
+    filter2.frequency.value = 680;
+    filter2.Q.value = 0.6;
+
+    const mix = audioKontext.createGain();
+    mix.gain.value = 1;
+
     const lautstaerke = audioKontext.createGain();
-    lautstaerke.gain.value = 0.05;
-    rauschQuelle.connect(filter);
-    filter.connect(lautstaerke);
+    lautstaerke.gain.value = 0; // startet lautlos, fadet ein
+
+    rauschQuelle.connect(filter1);
+    rauschQuelle.connect(filter2);
+    filter1.connect(mix);
+    filter2.connect(mix);
+    mix.connect(lautstaerke);
     lautstaerke.connect(audioKontext.destination);
     rauschQuelle.start();
+
+    // Sanftes Einblenden des Winds beim Start
+    lautstaerke.gain.setValueAtTime(0, audioKontext.currentTime);
+    lautstaerke.gain.linearRampToValueAtTime(0.05, audioKontext.currentTime + 3);
+
     windKnoten = lautstaerke;
   }
 
@@ -1488,7 +1543,13 @@
       }
       if (intervall) {
         herzschlagSpielen();
-        herzschlagInterval = setInterval(() => herzschlagSpielen(), intervall);
+        // Organisches Herzschlag-Timing: kleines zufaelliges Jitter (+/- 8%)
+        function herzschlagMitJitter() {
+          herzschlagSpielen();
+          const jitter = intervall * (0.92 + Math.random() * 0.16);
+          herzschlagInterval = setTimeout(herzschlagMitJitter, jitter);
+        }
+        herzschlagInterval = setTimeout(herzschlagMitJitter, intervall);
       }
     }
   }
@@ -1650,7 +1711,9 @@
     if (tasten.a) bewegungsRichtung.x -= 1;
     if (tasten.d) bewegungsRichtung.x += 1;
 
-    if (bewegungsRichtung.length() > 0) {
+    const bewegtSich = bewegungsRichtung.length() > 0;
+
+    if (bewegtSich) {
       bewegungsRichtung.normalize();
 
       vorwaertsVektor.set(
@@ -1681,12 +1744,37 @@
       }
     }
 
-    // Kamera-Position und Rotation aktualisieren
-    // (Kamera-Shake wird separat in der Hauptschleife addiert)
+    // --- HEAD-BOB UND KAMERA-SWAY ---
+    // Staerke sanft ein- und ausblenden (kein abrupter Start/Stop)
+    const zielStaerke = bewegtSich ? 1.0 : 0.0;
+    kameraBob.staerke += (zielStaerke - kameraBob.staerke) * Math.min(1, deltaZeit * 6);
+
+    if (kameraBob.staerke > 0.001) {
+      // Bob-Phase laeuft proportional zur Geschwindigkeit
+      kameraBob.phase += deltaZeit * 4.8 * kameraBob.staerke;
+      kameraBob.swayPhase += deltaZeit * 2.4 * kameraBob.staerke;
+
+      // Vertikales Wippen (sehr klein, organisch)
+      const bobY = Math.sin(kameraBob.phase) * 0.028 * kameraBob.staerke;
+      // Seitliches Schwingen (halb so schnell, halb so stark)
+      const swayX = Math.sin(kameraBob.swayPhase) * 0.014 * kameraBob.staerke;
+
+      // Sanft zum Ziel interpolieren
+      kameraBob.letzterY += (bobY - kameraBob.letzterY) * 0.3;
+      kameraBob.letzterX += (swayX - kameraBob.letzterX) * 0.3;
+    } else {
+      // Zurueck zur Mitte gleiten wenn stehengeblieben
+      kameraBob.letzterY *= 0.85;
+      kameraBob.letzterX *= 0.85;
+    }
+
+    // Kamera-Basisposition setzen
     kamera.position.copy(spieler.position);
+    kamera.position.y += kameraBob.letzterY;
     kamera.rotation.order = 'YXZ';
-    kamera.rotation.y = spieler.blickWinkelX;
+    kamera.rotation.y = spieler.blickWinkelX + kameraBob.letzterX * 0.5;
     kamera.rotation.x = spieler.blickWinkelY;
+    kamera.rotation.z = kameraBob.letzterX * 0.4; // leichte Roll-Neigung
   }
 
   // ----------------------------------------------------------------
@@ -3040,7 +3128,7 @@
     spielBeendet = true;
     spielLaeuft = false;
 
-    if (herzschlagInterval) { clearInterval(herzschlagInterval); herzschlagInterval = null; }
+    if (herzschlagInterval) { clearTimeout(herzschlagInterval); clearInterval(herzschlagInterval); herzschlagInterval = null; }
     herzschlagAktuellesIntervall = -1;
 
     spielOverGeraeusch();
@@ -3061,7 +3149,7 @@
     spielBeendet = true;
     spielLaeuft = false;
 
-    if (herzschlagInterval) { clearInterval(herzschlagInterval); herzschlagInterval = null; }
+    if (herzschlagInterval) { clearTimeout(herzschlagInterval); clearInterval(herzschlagInterval); herzschlagInterval = null; }
     herzschlagAktuellesIntervall = -1;
 
     siegJingle();
@@ -3129,7 +3217,13 @@
     // Nebel und Vignette zuruecksetzen
     szene.fog.density = NEBEL_BASIS_DICHTE;
     document.getElementById('roteVignette').style.opacity = 0;
+    const chromEl = document.getElementById('chromAbber');
+    if (chromEl) chromEl.style.opacity = 0;
     huettenLicht.intensity = HUETTEN_LICHT_BASIS;
+    if (huettenInnenLicht) huettenInnenLicht.intensity = 0.4;
+    // Kamera-Bob zuruecksetzen
+    kameraBob.phase = 0; kameraBob.swayPhase = 0;
+    kameraBob.staerke = 0; kameraBob.letzterY = 0; kameraBob.letzterX = 0;
 
     tasten.w = tasten.a = tasten.s = tasten.d = false;
 
@@ -3140,7 +3234,7 @@
     fuellLicht.intensity = 0.3;
     document.getElementById('taschenlampeStatus').textContent = 'Taschenlampe: AN';
 
-    if (herzschlagInterval) { clearInterval(herzschlagInterval); herzschlagInterval = null; }
+    if (herzschlagInterval) { clearTimeout(herzschlagInterval); clearInterval(herzschlagInterval); herzschlagInterval = null; }
     herzschlagAktuellesIntervall = -1;
 
     document.getElementById('gameOverBildschirm').style.display = 'none';
@@ -3154,15 +3248,47 @@
   }
 
   // ----------------------------------------------------------------
-  // KAMERA-SHAKE - leichtes Zittern wenn das Monster nah ist
+  // KAMERA-SHAKE - nur bei sehr naher Bedrohung (< 5 Einheiten)
+  // Staerkeres Zittern als zuvor, aber seltener ausgeloest
   // ----------------------------------------------------------------
 
   function kameraShake(abstandZumMonster) {
-    if (abstandZumMonster !== undefined && abstandZumMonster < 8) {
-      const intensitaet = (8 - abstandZumMonster) / 8;
-      kamera.position.x += (Math.random() - 0.5) * 0.04 * intensitaet;
-      kamera.position.y += (Math.random() - 0.5) * 0.04 * intensitaet;
-      kamera.position.z += (Math.random() - 0.5) * 0.04 * intensitaet;
+    if (abstandZumMonster !== undefined && abstandZumMonster < 5) {
+      // Quadratische Kurve: kaum sichtbar bei 5, stark bei 0
+      const intensitaet = Math.pow((5 - abstandZumMonster) / 5, 2);
+      kamera.position.x += (Math.random() - 0.5) * 0.055 * intensitaet;
+      kamera.position.y += (Math.random() - 0.5) * 0.04  * intensitaet;
+      kamera.position.z += (Math.random() - 0.5) * 0.055 * intensitaet;
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // ATMOSPHAERISCHE UPDATES - Cabin-Flackern, Chrom.Aberration
+  // ----------------------------------------------------------------
+
+  let huettenFlackerPhase = 0;
+
+  function atmosphaereAktualisieren(deltaZeit, abstandZumMonster, abstandZurHuette) {
+    // Subtiles Hueetten-Licht-Flackern (Kerzeneffekt)
+    huettenFlackerPhase += deltaZeit * (2.3 + Math.random() * 0.8);
+    const flickerBasis = Math.sin(huettenFlackerPhase * 1.7) * 0.06
+                       + Math.sin(huettenFlackerPhase * 3.1) * 0.03
+                       + Math.sin(huettenFlackerPhase * 0.5) * 0.04;
+    huettenLicht.intensity = HUETTEN_LICHT_BASIS + flickerBasis;
+    if (huettenInnenLicht) {
+      huettenInnenLicht.intensity = 0.4 + flickerBasis * 0.5;
+    }
+
+    // Chromatische Aberration: erscheint subtil bei Monster-Naehe
+    const chromEl = document.getElementById('chromAbber');
+    if (chromEl) {
+      let chromZiel = 0;
+      if (abstandZumMonster !== undefined && abstandZumMonster < 10) {
+        chromZiel = (10 - abstandZumMonster) / 10 * 0.6;
+      }
+      // Sanft interpolieren
+      const aktuell = parseFloat(chromEl.style.opacity) || 0;
+      chromEl.style.opacity = (aktuell + (chromZiel - aktuell) * deltaZeit * 3).toFixed(3);
     }
   }
 
@@ -3316,6 +3442,9 @@
 
     // Kamera-Shake bei naher Bedrohung (nach Positionssetzung)
     kameraShake(abstandZumMonster);
+
+    // Atmosphaerische Updates (Cabin-Flackern, Chrom.Aberration)
+    atmosphaereAktualisieren(deltaZeit, abstandZumMonster, abstandZurHuette);
 
     // HUD aktualisieren
     hudAktualisieren(abstandZurHuette, abstandZumMonster || 999);
