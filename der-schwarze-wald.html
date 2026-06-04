@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Der Schwarze Wald</title>
+
+  <!-- Three.js von CDN laden -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    /* ============================================================
+       GRUNDLEGENDE STILE - Alles schwarz und bedrohlich
+       ============================================================ */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #000;
+      color: #fff;
+      font-family: 'Georgia', serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* Das 3D-Canvas nimmt den ganzen Bildschirm ein */
+    #spielCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* ============================================================
+       HUD - Heads-Up-Display waehrend des Spiels
+       ============================================================ */
+    #hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      display: none;
+    }
+
+    /* Entfernung zur Huette oben links */
+    #entfernungsAnzeige {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      font-size: 14px;
+      color: #aaffaa;
+      text-shadow: 0 0 8px #00ff00;
+      letter-spacing: 1px;
+    }
+
+    /* Taschenlampen-Status oben rechts */
+    #taschenlampeStatus {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      font-size: 14px;
+      color: #ffff88;
+      text-shadow: 0 0 8px #ffff00;
+    }
+
+    /* Warnung wenn Monster nah ist - blinkt rot */
+    #monsterWarnung {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -200%);
+      font-size: 28px;
+      font-weight: bold;
+      color: #ff0000;
+      text-shadow: 0 0 20px #ff0000, 0 0 40px #ff0000;
+      letter-spacing: 3px;
+      display: none;
+      animation: blinken 0.5s infinite;
+    }
+
+    @keyframes blinken {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.2; }
+    }
+
+    /* Kleines Fadenkreuz in der Mitte */
+    #fadenkreuz {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 20px;
+      height: 20px;
+    }
+
+    #fadenkreuz::before,
+    #fadenkreuz::after {
+      content: '';
+      position: absolute;
+      background: rgba(255,255,255,0.6);
+    }
+
+    #fadenkreuz::before {
+      width: 2px;
+      height: 100%;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+
+    #fadenkreuz::after {
+      width: 100%;
+      height: 2px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+
+    /* Roter Rand wenn Monster sehr nah */
+    #gefahrRand {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      border: 0px solid #ff0000;
+      box-shadow: inset 0 0 0px #ff0000;
+      transition: all 0.1s;
+      pointer-events: none;
+    }
+
+    /* ============================================================
+       BILDSCHIRM-OVERLAYS - Menues und Spielzustand
+       ============================================================ */
+    .overlay {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+    }
+
+    /* Startbildschirm */
+    #startBildschirm {
+      background: radial-gradient(ellipse at center, #0a0a1a 0%, #000000 100%);
+    }
+
+    #startBildschirm h1 {
+      font-size: clamp(36px, 8vw, 80px);
+      color: #cc2200;
+      text-shadow: 0 0 30px #ff0000, 0 0 60px #660000;
+      letter-spacing: 6px;
+      margin-bottom: 10px;
+      animation: titelFlackern 3s infinite;
+    }
+
+    @keyframes titelFlackern {
+      0%, 95%, 100% { opacity: 1; }
+      96% { opacity: 0.7; }
+      97% { opacity: 1; }
+      98% { opacity: 0.5; }
+    }
+
+    #startBildschirm h2 {
+      font-size: clamp(14px, 3vw, 22px);
+      color: #888899;
+      letter-spacing: 8px;
+      margin-bottom: 50px;
+      font-style: italic;
+    }
+
+    /* Steuerungsanleitung auf dem Startbildschirm */
+    .steuerungListe {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      padding: 20px 40px;
+      margin-bottom: 40px;
+      text-align: center;
+      font-size: 14px;
+      color: #aaaaaa;
+      line-height: 2;
+      letter-spacing: 1px;
+    }
+
+    .steuerungListe .taste {
+      color: #ffcc00;
+      font-family: monospace;
+      background: rgba(255,200,0,0.1);
+      padding: 2px 8px;
+      border-radius: 3px;
+      border: 1px solid rgba(255,200,0,0.3);
+    }
+
+    /* Allgemeiner Knopf-Stil */
+    .spielKnopf {
+      background: #cc2200;
+      color: #fff;
+      border: none;
+      padding: 16px 48px;
+      font-size: 18px;
+      font-family: 'Georgia', serif;
+      letter-spacing: 3px;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-transform: uppercase;
+      box-shadow: 0 0 20px rgba(200,30,0,0.5);
+    }
+
+    .spielKnopf:hover {
+      background: #ff3300;
+      box-shadow: 0 0 40px rgba(255,50,0,0.8);
+      transform: scale(1.05);
+    }
+
+    /* Game Over Bildschirm */
+    #gameOverBildschirm {
+      background: radial-gradient(ellipse at center, #1a0000 0%, #000000 100%);
+      display: none;
+    }
+
+    #gameOverBildschirm h1 {
+      font-size: clamp(40px, 9vw, 90px);
+      color: #ff0000;
+      text-shadow: 0 0 40px #ff0000;
+      letter-spacing: 8px;
+      margin-bottom: 20px;
+      animation: gameOverPuls 1s infinite;
+    }
+
+    @keyframes gameOverPuls {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+
+    #gameOverBildschirm p {
+      color: #888;
+      margin-bottom: 40px;
+      font-size: 16px;
+      font-style: italic;
+    }
+
+    /* Sieg-Bildschirm */
+    #siegBildschirm {
+      background: radial-gradient(ellipse at center, #001a00 0%, #000000 100%);
+      display: none;
+    }
+
+    #siegBildschirm h1 {
+      font-size: clamp(36px, 8vw, 80px);
+      color: #00ff88;
+      text-shadow: 0 0 40px #00ff88;
+      letter-spacing: 6px;
+      margin-bottom: 20px;
+    }
+
+    #siegBildschirm p {
+      color: #88bb88;
+      margin-bottom: 40px;
+      font-size: 16px;
+      font-style: italic;
+    }
+
+    /* Pause-Overlay */
+    #pauseBildschirm {
+      background: rgba(0,0,0,0.7);
+      display: none;
+    }
+
+    #pauseBildschirm h1 {
+      font-size: 60px;
+      color: #ffffff;
+      letter-spacing: 15px;
+    }
+
+    #pauseBildschirm p {
+      color: #888;
+      margin-top: 15px;
+      font-size: 14px;
+    }
+
+    /* Klicken um Maus zu sperren */
+    #klickenHinweis {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.4);
+      font-size: 13px;
+      letter-spacing: 2px;
+      pointer-events: none;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Das 3D-Rendering-Canvas -->
+  <canvas id="spielCanvas"></canvas>
+
+  <!-- HUD - wird waehrend des Spiels angezeigt -->
+  <div id="hud">
+    <div id="entfernungsAnzeige">Huette: -- m</div>
+    <div id="taschenlampeStatus">Taschenlampe: AN</div>
+    <div id="monsterWarnung">ACHTUNG! ES IST NAH!</div>
+    <div id="fadenkreuz"></div>
+    <div id="gefahrRand"></div>
+  </div>
+
+  <!-- Startbildschirm -->
+  <div class="overlay" id="startBildschirm">
+    <h1>Der Schwarze Wald</h1>
+    <h2>Ein Überlebenshorror</h2>
+    <div class="steuerungListe">
+      <span class="taste">W A S D</span> &nbsp;— Bewegen<br>
+      <span class="taste">Maus</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;— Umsehen<br>
+      <span class="taste">F</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;— Taschenlampe an/aus<br>
+      <span class="taste">ESC</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;— Pause
+    </div>
+    <p style="color:#666; font-size:13px; margin-bottom:20px; font-style:italic;">
+      Finde die Hütte. Lauf vor dem Schatten davon.
+    </p>
+    <button class="spielKnopf" id="startKnopf">Spiel starten</button>
+  </div>
+
+  <!-- Game Over Bildschirm -->
+  <div class="overlay" id="gameOverBildschirm">
+    <h1>DU BIST GESTORBEN</h1>
+    <p>Der Schatten hat dich eingeholt...</p>
+    <button class="spielKnopf" id="neuStartenGameOver">Neu starten</button>
+  </div>
+
+  <!-- Sieg-Bildschirm -->
+  <div class="overlay" id="siegBildschirm">
+    <h1>DU HAST ÜBERLEBT!</h1>
+    <p>Du hast die Hütte erreicht und bist dem Schatten entkommen.</p>
+    <button class="spielKnopf" id="neuStartenSieg">Neu starten</button>
+  </div>
+
+  <!-- Pause-Bildschirm -->
+  <div class="overlay" id="pauseBildschirm">
+    <h1>PAUSE</h1>
+    <p>Drücke ESC um weiterzuspielen</p>
+  </div>
+
+  <!-- Hinweis zum Klicken fuer Maus-Lock -->
+  <div id="klickenHinweis">Klicke um die Maus zu sperren</div>
+
+  <script>
+  // ================================================================
+  // DER SCHWARZE WALD - Hauptspielcode
+  // Ein Ueberlebenshorror in einem dunklen deutschen Wald
+  // ================================================================
+
+  // ----------------------------------------------------------------
+  // GLOBALE SPIELZUSTANDS-VARIABLEN
+  // ----------------------------------------------------------------
+  let spielLaeuft = false;      // Laeuft das Spiel gerade?
+  let spielPausiert = false;    // Ist das Spiel pausiert?
+  let spielBeendet = false;     // Ist das Spiel vorbei (Sieg oder Niederlage)?
+  let mausGesperrt = false;     // Ist der Mauszeiger gesperrt?
+
+  // Spieler-Eigenschaften
+  const spieler = {
+    position: new THREE.Vector3(0, 1.7, 30), // Startposition
+    bewegungsGeschwindigkeit: 5,             // Einheiten pro Sekunde
+    blickWinkelX: 0,                         // Horizontale Kamera-Rotation (Yaw)
+    blickWinkelY: 0,                         // Vertikale Kamera-Rotation (Pitch)
+  };
+
+  // Gedrückte Tasten verfolgen
+  const tasten = {
+    w: false, a: false, s: false, d: false
+  };
+
+  // Zeitverfolgung fuer gleichmaessige Bewegung
+  let letzteZeit = 0;
+
+  // ----------------------------------------------------------------
+  // THREE.JS GRUNDEINRICHTUNG - Szene, Kamera, Renderer
+  // ----------------------------------------------------------------
+
+  // Szene erstellen - das ist die 3D-Welt
+  const szene = new THREE.Scene();
+
+  // Nebel hinzufuegen - dicht und bedrohlich
+  szene.fog = new THREE.FogExp2(0x000005, 0.06);
+
+  // Kamera - der Blickpunkt des Spielers (Ego-Perspektive)
+  const kamera = new THREE.PerspectiveCamera(
+    75,                                    // Sichtfeld in Grad
+    window.innerWidth / window.innerHeight, // Seitenverhaeltnis
+    0.1,                                   // Nahebene
+    150                                    // Fernebene
+  );
+  kamera.position.copy(spieler.position);
+
+  // Renderer - zeichnet die 3D-Szene auf das Canvas
+  const renderer = new THREE.WebGLRenderer({
+    canvas: document.getElementById('spielCanvas'),
+    antialias: true
+  });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setClearColor(0x000005); // Fast schwarz mit kleinem Blau-Stich
+
+  // Fenstergroe&szlig;e anpassen wenn das Fenster veraendert wird
+  window.addEventListener('resize', () => {
+    kamera.aspect = window.innerWidth / window.innerHeight;
+    kamera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ----------------------------------------------------------------
+  // BELEUCHTUNG - Sehr dunkel, gruselig, mondlichtartig
+  // ----------------------------------------------------------------
+
+  // Sehr schwaches Umgebungslicht (fast unsichtbar)
+  const umgebungsLicht = new THREE.AmbientLight(0x111133, 0.3);
+  szene.add(umgebungsLicht);
+
+  // Schwaches Mondlicht von oben
+  const mondLicht = new THREE.DirectionalLight(0x334466, 0.4);
+  mondLicht.position.set(20, 50, 20);
+  szene.add(mondLicht);
+
+  // Taschenlampe - befestigt an der Kamera
+  const taschenlampe = new THREE.SpotLight(0xffffee, 3, 30, Math.PI / 8, 0.4, 1.5);
+  taschenlampe.castShadow = true;
+  taschenlampe.shadow.mapSize.width = 1024;
+  taschenlampe.shadow.mapSize.height = 1024;
+  kamera.add(taschenlampe);
+
+  // Ziel-Objekt fuer die Taschenlampe (wohin sie zeigt)
+  const taschenlampeZiel = new THREE.Object3D();
+  taschenlampeZiel.position.set(0, 0, -1); // Vor der Kamera
+  kamera.add(taschenlampeZiel);
+  taschenlampe.target = taschenlampeZiel;
+
+  // Kamera muss zur Szene hinzugefuegt werden damit Lichter funktionieren
+  szene.add(kamera);
+
+  let taschenlampeAn = true; // Startet eingeschaltet
+
+  // ----------------------------------------------------------------
+  // BODEN - Dunkle Erde des Waldes
+  // ----------------------------------------------------------------
+
+  const bodenGeometrie = new THREE.PlaneGeometry(200, 200, 20, 20);
+  const bodenMaterial = new THREE.MeshLambertMaterial({
+    color: 0x0a0f05, // Sehr dunkles Waldgruen
+  });
+  const boden = new THREE.Mesh(bodenGeometrie, bodenMaterial);
+  boden.rotation.x = -Math.PI / 2; // Horizontal ausrichten
+  boden.receiveShadow = true;
+  szene.add(boden);
+
+  // ----------------------------------------------------------------
+  // BAEUME - Viele dunkle Silhouetten
+  // ----------------------------------------------------------------
+
+  // Funktion zum Erstellen eines einzelnen Baumes
+  function baumErstellen(x, z) {
+    const baumGruppe = new THREE.Group();
+
+    // Stamm - dunkelbrauner Zylinder
+    const stammGeometrie = new THREE.CylinderGeometry(0.3, 0.5, 6, 6);
+    const stammMaterial = new THREE.MeshLambertMaterial({ color: 0x0d0905 });
+    const stamm = new THREE.Mesh(stammGeometrie, stammMaterial);
+    stamm.position.y = 3;
+    stamm.castShadow = true;
+    stamm.receiveShadow = true;
+    baumGruppe.add(stamm);
+
+    // Baumkrone - dunkler Kegel
+    const kroneGeometrie = new THREE.ConeGeometry(2.5, 8, 7);
+    const kroneMaterial = new THREE.MeshLambertMaterial({ color: 0x050d03 });
+    const krone = new THREE.Mesh(kroneGeometrie, kroneMaterial);
+    krone.position.y = 10;
+    krone.castShadow = true;
+    baumGruppe.add(krone);
+
+    // Zweite kleinere Krone fuer mehr Volumen
+    const krone2Geometrie = new THREE.ConeGeometry(2, 6, 7);
+    const krone2 = new THREE.Mesh(krone2Geometrie, kroneMaterial);
+    krone2.position.y = 13;
+    krone2.castShadow = true;
+    baumGruppe.add(krone2);
+
+    baumGruppe.position.set(x, 0, z);
+    // Leichte Zufallsdrehung fuer natuerlicheres Aussehen
+    baumGruppe.rotation.y = Math.random() * Math.PI * 2;
+    szene.add(baumGruppe);
+
+    return baumGruppe;
+  }
+
+  // Alle Baeume in einem Array speichern (fuer Kollisionserkennung)
+  const baeumePositionen = [];
+
+  // ~60 Baeume zufaellig im Wald platzieren
+  // Mittpfad und Startpunkt/Zielpunkt freihalten
+  for (let i = 0; i < 65; i++) {
+    let x, z, zuNah;
+    let versuche = 0;
+
+    do {
+      x = (Math.random() - 0.5) * 76;
+      z = (Math.random() - 0.5) * 76;
+      zuNah = false;
+
+      // Pfad in der Mitte freihalten (schmaeler Korridor)
+      if (Math.abs(x) < 4 && Math.abs(z) < 35) zuNah = true;
+
+      // Startbereich freihalten
+      if (Math.abs(x) < 5 && Math.abs(z - 30) < 5) zuNah = true;
+
+      // Zielbereich (Huette) freihalten
+      if (Math.abs(x) < 6 && Math.abs(z + 30) < 6) zuNah = true;
+
+      // Zu nah an anderen Baeumen?
+      for (const bp of baeumePositionen) {
+        const abstand = Math.sqrt((x - bp.x) ** 2 + (z - bp.z) ** 2);
+        if (abstand < 4) { zuNah = true; break; }
+      }
+
+      versuche++;
+    } while (zuNah && versuche < 100);
+
+    if (!zuNah) {
+      baumErstellen(x, z);
+      baeumePositionen.push({ x, z });
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // HUETTE - Das Ziel des Spielers
+  // ----------------------------------------------------------------
+
+  const huettenGruppe = new THREE.Group();
+
+  // Hauptstruktur der Huette
+  const huetteGeometrie = new THREE.BoxGeometry(5, 4, 5);
+  const huetteMaterial = new THREE.MeshLambertMaterial({ color: 0x3d2410 }); // Dunkles Braun
+  const huette = new THREE.Mesh(huetteGeometrie, huetteMaterial);
+  huette.position.y = 2;
+  huette.castShadow = true;
+  huette.receiveShadow = true;
+  huettenGruppe.add(huette);
+
+  // Dach der Huette
+  const dachGeometrie = new THREE.ConeGeometry(4, 2.5, 4);
+  const dachMaterial = new THREE.MeshLambertMaterial({ color: 0x5a3520 }); // Etwas helleres Braun
+  const dach = new THREE.Mesh(dachGeometrie, dachMaterial);
+  dach.position.y = 5.25;
+  dach.rotation.y = Math.PI / 4;
+  dach.castShadow = true;
+  huettenGruppe.add(dach);
+
+  // Tuer der Huette (dunkles Rechteck)
+  const tuerGeometrie = new THREE.BoxGeometry(1, 2, 0.1);
+  const tuerMaterial = new THREE.MeshLambertMaterial({ color: 0x1a0f05 });
+  const tuer = new THREE.Mesh(tuerGeometrie, tuerMaterial);
+  tuer.position.set(0, 1, 2.55);
+  huettenGruppe.add(tuer);
+
+  // Kleines Licht an der Huette - einladend aber schwach
+  const huettenLicht = new THREE.PointLight(0xff8833, 0.8, 12);
+  huettenLicht.position.set(0, 3, 3);
+  huettenGruppe.add(huettenLicht);
+
+  // Huette am Zielpunkt platzieren
+  huettenGruppe.position.set(0, 0, -30);
+  szene.add(huettenGruppe);
+
+  const HUETTEN_POSITION = new THREE.Vector3(0, 0, -30);
+
+  // ----------------------------------------------------------------
+  // MONSTER - Der Schattenverfolger
+  // ----------------------------------------------------------------
+
+  const monsterGruppe = new THREE.Group();
+
+  // Koerper des Monsters (dunkle Box)
+  const koerperGeometrie = new THREE.BoxGeometry(1, 2.2, 0.6);
+  const monsterMaterial = new THREE.MeshLambertMaterial({
+    color: 0x000000,
+    emissive: 0x110000, // Leichtes rotes Gluehen aus dem Innern
+  });
+  const koerper = new THREE.Mesh(koerperGeometrie, monsterMaterial);
+  koerper.position.y = 1.1;
+  monsterGruppe.add(koerper);
+
+  // Kopf des Monsters
+  const kopfGeometrie = new THREE.BoxGeometry(0.8, 0.8, 0.7);
+  const kopf = new THREE.Mesh(kopfGeometrie, monsterMaterial);
+  kopf.position.y = 2.6;
+  monsterGruppe.add(kopf);
+
+  // Arme des Monsters
+  const armGeometrie = new THREE.BoxGeometry(0.3, 1.6, 0.3);
+  const linkerArm = new THREE.Mesh(armGeometrie, monsterMaterial);
+  linkerArm.position.set(-0.75, 1.2, 0);
+  linkerArm.rotation.z = 0.3; // Leicht ausgestreckt
+  monsterGruppe.add(linkerArm);
+
+  const rechterArm = new THREE.Mesh(armGeometrie, monsterMaterial);
+  rechterArm.position.set(0.75, 1.2, 0);
+  rechterArm.rotation.z = -0.3;
+  monsterGruppe.add(rechterArm);
+
+  // Augen des Monsters - gluehen rot
+  const augenGeometrie = new THREE.SphereGeometry(0.12, 6, 6);
+  const augenMaterial = new THREE.MeshBasicMaterial({
+    color: 0xff0000,
+    emissive: 0xff0000
+  });
+  const linkeAuge = new THREE.Mesh(augenGeometrie, augenMaterial);
+  linkeAuge.position.set(-0.2, 2.65, 0.35);
+  monsterGruppe.add(linkeAuge);
+
+  const rechteAuge = new THREE.Mesh(augenGeometrie, augenMaterial);
+  rechteAuge.position.set(0.2, 2.65, 0.35);
+  monsterGruppe.add(rechteAuge);
+
+  // Monster-Startposition - hinter dem Spieler
+  monsterGruppe.position.set(10, 0, 35);
+  szene.add(monsterGruppe);
+
+  // Monster-Zustandsvariablen
+  const monster = {
+    position: new THREE.Vector3(10, 0, 35),
+    geschwindigkeit: 1.8, // Langsamer als Spieler aber stetig
+    aktiv: false,         // Beginnt inaktiv, wartet ein paar Sekunden
+    aktivierungsZeit: 3,  // Sekunden bis das Monster beginnt zu verfolgen
+    vergangeneZeit: 0,
+  };
+
+  // ----------------------------------------------------------------
+  // WEB AUDIO API - Alle Geraeusche werden prozedural erzeugt
+  // ----------------------------------------------------------------
+
+  let audioKontext = null;
+  let windKnoten = null;
+  let herzschlagKnoten = null;
+  let herzschlagInterval = null;
+  let schrittTimeout = null;
+  let letzterSchrittZeit = 0;
+
+  // Audio-System initialisieren (muss nach Benutzerinteraktion erfolgen)
+  function audioInitialisieren() {
+    if (audioKontext) return;
+    audioKontext = new (window.AudioContext || window.webkitAudioContext)();
+    windGeraeuschStarten();
+  }
+
+  // Wind-Geraeusch - Weisses Rauschen durch Bandpass-Filter
+  function windGeraeuschStarten() {
+    if (!audioKontext) return;
+
+    // Puffer mit Rauschen fuellen
+    const pufferGroesse = audioKontext.sampleRate * 3;
+    const puffer = audioKontext.createBuffer(1, pufferGroesse, audioKontext.sampleRate);
+    const daten = puffer.getChannelData(0);
+    for (let i = 0; i < pufferGroesse; i++) {
+      daten[i] = Math.random() * 2 - 1;
+    }
+
+    // Rauschquelle erstellen und endlos wiederholen
+    const rauschQuelle = audioKontext.createBufferSource();
+    rauschQuelle.buffer = puffer;
+    rauschQuelle.loop = true;
+
+    // Bandpass-Filter fuer windaehnlichen Klang
+    const filter = audioKontext.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 400;
+    filter.Q.value = 0.5;
+
+    // Lautstaerkeregler
+    const lautstaerke = audioKontext.createGain();
+    lautstaerke.gain.value = 0.05;
+
+    // Alles verbinden: Quelle -> Filter -> Lautstaerke -> Ausgabe
+    rauschQuelle.connect(filter);
+    filter.connect(lautstaerke);
+    lautstaerke.connect(audioKontext.destination);
+    rauschQuelle.start();
+
+    windKnoten = lautstaerke;
+  }
+
+  // Herzschlag-Geraeusch - Zwei Toene wie ein echter Herzschlag
+  function herzschlagSpielen(tempo) {
+    if (!audioKontext) return;
+
+    // Erster Schlag (Lub)
+    function schlag1() {
+      const osc = audioKontext.createOscillator();
+      const gain = audioKontext.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(60, audioKontext.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(30, audioKontext.currentTime + 0.1);
+      gain.gain.setValueAtTime(0.4, audioKontext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioKontext.currentTime + 0.15);
+      osc.connect(gain);
+      gain.connect(audioKontext.destination);
+      osc.start();
+      osc.stop(audioKontext.currentTime + 0.15);
+    }
+
+    // Zweiter Schlag (Dub)
+    function schlag2() {
+      const osc = audioKontext.createOscillator();
+      const gain = audioKontext.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(50, audioKontext.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(25, audioKontext.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.3, audioKontext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioKontext.currentTime + 0.12);
+      osc.connect(gain);
+      gain.connect(audioKontext.destination);
+      osc.start();
+      osc.stop(audioKontext.currentTime + 0.12);
+    }
+
+    schlag1();
+    // Zweiter Schlag kurz nach dem ersten
+    setTimeout(schlag2, 120);
+  }
+
+  // Herzschlag-System aktualisieren basierend auf Monsterabstand
+  function herzschlagAktualisieren(abstandZumMonster) {
+    if (!audioKontext) return;
+
+    // Herzschlag wird schneller je naeher das Monster ist
+    let intervall;
+    if (abstandZumMonster > 20) {
+      intervall = null; // Kein Herzschlag wenn Monster weit weg
+    } else if (abstandZumMonster > 10) {
+      intervall = 1200; // Langsam
+    } else if (abstandZumMonster > 6) {
+      intervall = 700;  // Mittel
+    } else {
+      intervall = 350;  // Sehr schnell - Panik!
+    }
+
+    if (herzschlagInterval) {
+      clearInterval(herzschlagInterval);
+      herzschlagInterval = null;
+    }
+
+    if (intervall) {
+      herzschlagSpielen(intervall);
+      herzschlagInterval = setInterval(() => herzschlagSpielen(intervall), intervall);
+    }
+  }
+
+  // Schrittgeraeusch - kurzer tiefer Ton
+  function schrittGeraeusch() {
+    if (!audioKontext) return;
+
+    const jetzt = audioKontext.currentTime;
+    if (jetzt - letzterSchrittZeit < 0.3) return; // Nicht zu oft
+    letzterSchrittZeit = jetzt;
+
+    const osc = audioKontext.createOscillator();
+    const gain = audioKontext.createGain();
+    const filter = audioKontext.createBiquadFilter();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(80, jetzt);
+    osc.frequency.exponentialRampToValueAtTime(40, jetzt + 0.08);
+
+    filter.type = 'lowpass';
+    filter.frequency.value = 200;
+
+    gain.gain.setValueAtTime(0.15, jetzt);
+    gain.gain.exponentialRampToValueAtTime(0.001, jetzt + 0.1);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioKontext.destination);
+    osc.start(jetzt);
+    osc.stop(jetzt + 0.1);
+  }
+
+  // Schrekkton fuer Game Over
+  function spielOverGeraeusch() {
+    if (!audioKontext) return;
+
+    // Dissonanter, erschreckender Klang
+    const toene = [80, 85, 160, 170, 240];
+    toene.forEach((freq, i) => {
+      const osc = audioKontext.createOscillator();
+      const gain = audioKontext.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, audioKontext.currentTime + i * 0.02);
+      gain.gain.setValueAtTime(0.1, audioKontext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioKontext.currentTime + 2.5);
+      osc.connect(gain);
+      gain.connect(audioKontext.destination);
+      osc.start(audioKontext.currentTime + i * 0.02);
+      osc.stop(audioKontext.currentTime + 2.5);
+    });
+  }
+
+  // Sieg-Jingle - kleine Melodie
+  function siegJingle() {
+    if (!audioKontext) return;
+
+    // Einfache aufsteigende Melodie
+    const noten = [
+      { freq: 523, zeit: 0.0 },    // C5
+      { freq: 659, zeit: 0.25 },   // E5
+      { freq: 784, zeit: 0.5 },    // G5
+      { freq: 1047, zeit: 0.75 },  // C6
+      { freq: 784, zeit: 1.1 },    // G5
+      { freq: 1047, zeit: 1.4 },   // C6
+    ];
+
+    noten.forEach(note => {
+      const osc = audioKontext.createOscillator();
+      const gain = audioKontext.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = note.freq;
+      gain.gain.setValueAtTime(0.3, audioKontext.currentTime + note.zeit);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioKontext.currentTime + note.zeit + 0.4);
+      osc.connect(gain);
+      gain.connect(audioKontext.destination);
+      osc.start(audioKontext.currentTime + note.zeit);
+      osc.stop(audioKontext.currentTime + note.zeit + 0.45);
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // POINTER LOCK API - Maus im Spielfenster einsperren
+  // ----------------------------------------------------------------
+
+  const canvas = document.getElementById('spielCanvas');
+
+  // Maus sperren wenn auf Canvas geklickt wird
+  canvas.addEventListener('click', () => {
+    if (spielLaeuft && !spielPausiert && !spielBeendet) {
+      canvas.requestPointerLock();
+    }
+  });
+
+  // Mausbewegung verarbeiten
+  document.addEventListener('mousemove', (ereignis) => {
+    if (!mausGesperrt || spielPausiert || !spielLaeuft || spielBeendet) return;
+
+    const empfindlichkeit = 0.002;
+
+    // Horizontale Rotation (Yaw) - links/rechts schauen
+    spieler.blickWinkelX -= ereignis.movementX * empfindlichkeit;
+
+    // Vertikale Rotation (Pitch) - rauf/runter schauen, begrenzt
+    spieler.blickWinkelY -= ereignis.movementY * empfindlichkeit;
+    spieler.blickWinkelY = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, spieler.blickWinkelY));
+  });
+
+  // Zustandsaenderung des Pointer Locks verfolgen
+  document.addEventListener('pointerlockchange', () => {
+    mausGesperrt = document.pointerLockElement === canvas;
+    document.getElementById('klickenHinweis').style.display =
+      (spielLaeuft && !mausGesperrt) ? 'block' : 'none';
+  });
+
+  // ----------------------------------------------------------------
+  // TASTATUREINGABE
+  // ----------------------------------------------------------------
+
+  document.addEventListener('keydown', (ereignis) => {
+    switch (ereignis.code) {
+      case 'KeyW': tasten.w = true; break;
+      case 'KeyA': tasten.a = true; break;
+      case 'KeyS': tasten.s = true; break;
+      case 'KeyD': tasten.d = true; break;
+
+      // Taschenlampe umschalten
+      case 'KeyF':
+        if (spielLaeuft && !spielBeendet) {
+          taschenlampeAn = !taschenlampeAn;
+          taschenlampe.visible = taschenlampeAn;
+          document.getElementById('taschenlampeStatus').textContent =
+            'Taschenlampe: ' + (taschenlampeAn ? 'AN' : 'AUS');
+        }
+        break;
+
+      // Pause umschalten
+      case 'Escape':
+        if (spielLaeuft && !spielBeendet) {
+          spielPausiert = !spielPausiert;
+          document.getElementById('pauseBildschirm').style.display =
+            spielPausiert ? 'flex' : 'none';
+          if (!spielPausiert && spielLaeuft) {
+            canvas.requestPointerLock();
+          }
+        }
+        break;
+    }
+  });
+
+  document.addEventListener('keyup', (ereignis) => {
+    switch (ereignis.code) {
+      case 'KeyW': tasten.w = false; break;
+      case 'KeyA': tasten.a = false; break;
+      case 'KeyS': tasten.s = false; break;
+      case 'KeyD': tasten.d = false; break;
+    }
+  });
+
+  // ----------------------------------------------------------------
+  // SPIELER-BEWEGUNG
+  // ----------------------------------------------------------------
+
+  // Richtungsvektor fuer Bewegung berechnen
+  const bewegungsRichtung = new THREE.Vector3();
+  const vorwaertsVektor = new THREE.Vector3();
+  const seitenVektor = new THREE.Vector3();
+
+  function spielerBewegen(deltaZeit) {
+    if (!spielLaeuft || spielPausiert || spielBeendet) return;
+
+    // Bewegungsrichtung aus Tasteneingaben ermitteln
+    bewegungsRichtung.set(0, 0, 0);
+
+    const bewegtSich = tasten.w || tasten.a || tasten.s || tasten.d;
+
+    if (tasten.w) bewegungsRichtung.z -= 1;
+    if (tasten.s) bewegungsRichtung.z += 1;
+    if (tasten.a) bewegungsRichtung.x -= 1;
+    if (tasten.d) bewegungsRichtung.x += 1;
+
+    if (bewegungsRichtung.length() > 0) {
+      bewegungsRichtung.normalize();
+
+      // Bewegung relativ zur Blickrichtung der Kamera
+      vorwaertsVektor.set(
+        Math.sin(spieler.blickWinkelX),
+        0,
+        Math.cos(spieler.blickWinkelX)
+      ).negate();
+
+      seitenVektor.set(
+        Math.cos(spieler.blickWinkelX),
+        0,
+        -Math.sin(spieler.blickWinkelX)
+      );
+
+      const neuePosition = spieler.position.clone();
+      neuePosition.addScaledVector(vorwaertsVektor, -bewegungsRichtung.z * spieler.bewegungsGeschwindigkeit * deltaZeit);
+      neuePosition.addScaledVector(seitenVektor, bewegungsRichtung.x * spieler.bewegungsGeschwindigkeit * deltaZeit);
+
+      // Weltgrenzen einhalten
+      neuePosition.x = Math.max(-38, Math.min(38, neuePosition.x));
+      neuePosition.z = Math.max(-38, Math.min(38, neuePosition.z));
+
+      // Kollision mit Baeumen pruefen
+      let kollision = false;
+      for (const bp of baeumePositionen) {
+        const dx = neuePosition.x - bp.x;
+        const dz = neuePosition.z - bp.z;
+        if (Math.sqrt(dx * dx + dz * dz) < 1.2) {
+          kollision = true;
+          break;
+        }
+      }
+
+      if (!kollision) {
+        spieler.position.copy(neuePosition);
+        // Schrittgeraeusch beim Bewegen
+        schrittGeraeusch();
+      }
+    }
+
+    // Kamera-Position und Rotation aktualisieren
+    kamera.position.copy(spieler.position);
+    kamera.rotation.order = 'YXZ';
+    kamera.rotation.y = spieler.blickWinkelX;
+    kamera.rotation.x = spieler.blickWinkelY;
+  }
+
+  // ----------------------------------------------------------------
+  // MONSTER-KI - Das Ding verfolgt den Spieler
+  // ----------------------------------------------------------------
+
+  function monsterAktualisieren(deltaZeit) {
+    if (!spielLaeuft || spielPausiert || spielBeendet) return;
+
+    // Wartezeit vor Aktivierung des Monsters
+    monster.vergangeneZeit += deltaZeit;
+    if (!monster.aktiv) {
+      if (monster.vergangeneZeit >= monster.aktivierungsZeit) {
+        monster.aktiv = true;
+      } else {
+        return;
+      }
+    }
+
+    // Richtung zum Spieler berechnen
+    const richtungZumSpieler = new THREE.Vector3(
+      spieler.position.x - monster.position.x,
+      0,
+      spieler.position.z - monster.position.z
+    );
+
+    const abstand = richtungZumSpieler.length();
+
+    // Monster schaut den Spieler an
+    if (abstand > 0.1) {
+      richtungZumSpieler.normalize();
+
+      // Monster bewegt sich zum Spieler
+      monster.position.addScaledVector(richtungZumSpieler, monster.geschwindigkeit * deltaZeit);
+      monsterGruppe.position.set(monster.position.x, 0, monster.position.z);
+
+      // Monster dreht sich in Bewegungsrichtung
+      const zielWinkel = Math.atan2(richtungZumSpieler.x, richtungZumSpieler.z);
+      monsterGruppe.rotation.y = zielWinkel;
+    }
+
+    // Schrittartige Arm-Animation des Monsters
+    const schwingung = Math.sin(monster.vergangeneZeit * 3) * 0.4;
+    linkerArm.rotation.x = schwingung;
+    rechterArm.rotation.x = -schwingung;
+
+    return abstand; // Abstand zurueckgeben fuer Spiellogik
+  }
+
+  // ----------------------------------------------------------------
+  // HUD AKTUALISIEREN
+  // ----------------------------------------------------------------
+
+  function hudAktualisieren(abstandZurHuette, abstandZumMonster) {
+    // Entfernung zur Huette anzeigen
+    document.getElementById('entfernungsAnzeige').textContent =
+      'Hütte: ' + Math.round(abstandZurHuette) + ' m';
+
+    // Monster-Warnung anzeigen wenn nah
+    const warnung = document.getElementById('monsterWarnung');
+    const gefahrRand = document.getElementById('gefahrRand');
+
+    if (abstandZumMonster < 8) {
+      warnung.style.display = 'block';
+      // Roter Rand wird kraeftiger je naeher das Monster ist
+      const intensitaet = Math.max(0, (8 - abstandZumMonster) / 8);
+      const randBreite = Math.round(intensitaet * 30);
+      gefahrRand.style.boxShadow = `inset 0 0 ${randBreite * 3}px rgba(255,0,0,${intensitaet * 0.7})`;
+      gefahrRand.style.border = `${randBreite}px solid rgba(255,0,0,${intensitaet * 0.5})`;
+    } else {
+      warnung.style.display = 'none';
+      gefahrRand.style.boxShadow = 'none';
+      gefahrRand.style.border = 'none';
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // SPIELENDE-LOGIK
+  // ----------------------------------------------------------------
+
+  function spielOverAusloesen() {
+    if (spielBeendet) return;
+    spielBeendet = true;
+    spielLaeuft = false;
+
+    // Herzschlag stoppen
+    if (herzschlagInterval) {
+      clearInterval(herzschlagInterval);
+      herzschlagInterval = null;
+    }
+
+    // Erschreckenden Ton spielen
+    spielOverGeraeusch();
+
+    // Pointer Lock freigeben
+    document.exitPointerLock();
+
+    // Game Over Bildschirm anzeigen
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('gameOverBildschirm').style.display = 'flex';
+  }
+
+  function siegAusloesen() {
+    if (spielBeendet) return;
+    spielBeendet = true;
+    spielLaeuft = false;
+
+    // Herzschlag stoppen
+    if (herzschlagInterval) {
+      clearInterval(herzschlagInterval);
+      herzschlagInterval = null;
+    }
+
+    // Sieg-Melodie spielen
+    siegJingle();
+
+    // Pointer Lock freigeben
+    document.exitPointerLock();
+
+    // Sieg-Bildschirm anzeigen
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('siegBildschirm').style.display = 'flex';
+  }
+
+  // ----------------------------------------------------------------
+  // SPIEL ZURUECKSETZEN
+  // ----------------------------------------------------------------
+
+  function spielZuruecksetzen() {
+    // Spielzustand zuruecksetzen
+    spielBeendet = false;
+    spielLaeuft = true;
+    spielPausiert = false;
+
+    // Spieler-Position zuruecksetzen
+    spieler.position.set(0, 1.7, 30);
+    spieler.blickWinkelX = Math.PI; // Nach Norden (Richtung Huette) schauen
+    spieler.blickWinkelY = 0;
+
+    // Monster zuruecksetzen
+    monster.position.set(10, 0, 35);
+    monster.aktiv = false;
+    monster.vergangeneZeit = 0;
+    monsterGruppe.position.set(10, 0, 35);
+
+    // Tasten zuruecksetzen
+    tasten.w = tasten.a = tasten.s = tasten.d = false;
+
+    // Taschenlampe einschalten
+    taschenlampeAn = true;
+    taschenlampe.visible = true;
+    document.getElementById('taschenlampeStatus').textContent = 'Taschenlampe: AN';
+
+    // Herzschlag stoppen
+    if (herzschlagInterval) {
+      clearInterval(herzschlagInterval);
+      herzschlagInterval = null;
+    }
+
+    // Bildschirme zuruecksetzen
+    document.getElementById('gameOverBildschirm').style.display = 'none';
+    document.getElementById('siegBildschirm').style.display = 'none';
+    document.getElementById('pauseBildschirm').style.display = 'none';
+    document.getElementById('startBildschirm').style.display = 'none';
+    document.getElementById('hud').style.display = 'block';
+
+    // Maus sperren
+    canvas.requestPointerLock();
+  }
+
+  // ----------------------------------------------------------------
+  // HAUPT-SPIELSCHLEIFE (Game Loop)
+  // ----------------------------------------------------------------
+
+  function spielSchleife(zeitstempel) {
+    requestAnimationFrame(spielSchleife);
+
+    // Deltazeit berechnen (Zeit seit letztem Frame in Sekunden)
+    const deltaZeit = Math.min((zeitstempel - letzteZeit) / 1000, 0.05); // Max 50ms
+    letzteZeit = zeitstempel;
+
+    if (!spielLaeuft || spielPausiert || spielBeendet) {
+      renderer.render(szene, kamera);
+      return;
+    }
+
+    // Spieler bewegen
+    spielerBewegen(deltaZeit);
+
+    // Monster aktualisieren und Abstand erhalten
+    const abstandZumMonster = monsterAktualisieren(deltaZeit);
+
+    // Abstaende berechnen
+    const abstandZurHuette = spieler.position.distanceTo(HUETTEN_POSITION);
+
+    // HUD aktualisieren
+    hudAktualisieren(abstandZurHuette, abstandZumMonster || 999);
+
+    // Herzschlag basierend auf Monster-Naehe
+    if (monster.aktiv) {
+      herzschlagAktualisieren(abstandZumMonster || 999);
+    }
+
+    // Sieg pruefen - Spieler hat die Huette erreicht
+    if (abstandZurHuette < 3) {
+      siegAusloesen();
+      renderer.render(szene, kamera);
+      return;
+    }
+
+    // Game Over pruefen - Monster hat Spieler erwischt
+    if (abstandZumMonster !== undefined && abstandZumMonster < 2) {
+      spielOverAusloesen();
+      renderer.render(szene, kamera);
+      return;
+    }
+
+    // Szene rendern
+    renderer.render(szene, kamera);
+  }
+
+  // ----------------------------------------------------------------
+  // BUTTON-EREIGNISSE
+  // ----------------------------------------------------------------
+
+  // Spiel starten
+  document.getElementById('startKnopf').addEventListener('click', () => {
+    audioInitialisieren();
+    document.getElementById('startBildschirm').style.display = 'none';
+    document.getElementById('hud').style.display = 'block';
+    document.getElementById('klickenHinweis').style.display = 'block';
+
+    // Spieler schaut Richtung Huette
+    spieler.blickWinkelX = Math.PI;
+    spieler.blickWinkelY = 0;
+    kamera.position.copy(spieler.position);
+
+    spielLaeuft = true;
+    spielBeendet = false;
+    letzteZeit = performance.now();
+
+    canvas.requestPointerLock();
+  });
+
+  // Neu starten nach Game Over
+  document.getElementById('neuStartenGameOver').addEventListener('click', () => {
+    audioInitialisieren();
+    spielZuruecksetzen();
+    letzteZeit = performance.now();
+  });
+
+  // Neu starten nach Sieg
+  document.getElementById('neuStartenSieg').addEventListener('click', () => {
+    audioInitialisieren();
+    spielZuruecksetzen();
+    letzteZeit = performance.now();
+  });
+
+  // ----------------------------------------------------------------
+  // SPIEL STARTEN - Rendering-Schleife beginnen
+  // ----------------------------------------------------------------
+
+  // Kamera initial positionieren
+  kamera.position.copy(spieler.position);
+  kamera.rotation.order = 'YXZ';
+  kamera.rotation.y = Math.PI; // Richtung Huette schauen
+
+  // Rendering-Schleife starten (laeuft immer, auch auf Startbildschirm)
+  requestAnimationFrame(spielSchleife);
+
+  // ----------------------------------------------------------------
+  // PARTIKEL-ATMOSPHAERE - Staub/Nebel-Partikel im Wald
+  // ----------------------------------------------------------------
+
+  // Kleine schwebende Partikel fuer Atmosphaere
+  const partikelAnzahl = 200;
+  const partikelGeometrie = new THREE.BufferGeometry();
+  const partikelPositionen = new Float32Array(partikelAnzahl * 3);
+
+  for (let i = 0; i < partikelAnzahl; i++) {
+    partikelPositionen[i * 3] = (Math.random() - 0.5) * 60;
+    partikelPositionen[i * 3 + 1] = Math.random() * 8;
+    partikelPositionen[i * 3 + 2] = (Math.random() - 0.5) * 60;
+  }
+
+  partikelGeometrie.setAttribute('position', new THREE.BufferAttribute(partikelPositionen, 3));
+
+  const partikelMaterial = new THREE.PointsMaterial({
+    color: 0x334455,
+    size: 0.15,
+    transparent: true,
+    opacity: 0.4,
+  });
+
+  const partikelSystem = new THREE.Points(partikelGeometrie, partikelMaterial);
+  szene.add(partikelSystem);
+
+  // Partikel langsam bewegen (in der Spielschleife)
+  // Wird als Teil des render-Calls animiert durch requestAnimationFrame
+  let partikelZeit = 0;
+  const originalPartikelUpdate = spielSchleife;
+
+  // Partikel-Animation in Render-Schleife einbinden
+  // Wir ueberschreiben nicht die Schleife, stattdessen bewegen wir
+  // die Partikel in der Haupt-render-Funktion leicht
+  setInterval(() => {
+    if (!spielLaeuft) return;
+    const pos = partikelGeometrie.attributes.position.array;
+    partikelZeit += 0.01;
+    for (let i = 0; i < partikelAnzahl; i++) {
+      pos[i * 3 + 1] += Math.sin(partikelZeit + i) * 0.003;
+      pos[i * 3] += Math.cos(partikelZeit * 0.7 + i * 0.5) * 0.002;
+    }
+    partikelGeometrie.attributes.position.needsUpdate = true;
+  }, 50);
+
+  </script>
+</body>
+</html>
