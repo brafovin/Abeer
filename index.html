@@ -2357,6 +2357,454 @@
     }
   }
 
+  // ================================================================
+  // BOESES-MONSTER-SYSTEM - 4 sekundaere Horror-Entitaeten
+  // Voellig getrennt vom Hauptmonster und den Halluzinationen.
+  // Immer nur EINE Entitaet gleichzeitig aktiv. Nie Einfluss auf Sieg/Niederlage.
+  // ================================================================
+
+  // --- Entitaets-Builder: Baumwanderer (verzerrter Baum mit Menschenandeutung) ---
+  function baueBaumwanderer() {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshLambertMaterial({ color: 0x060a03 }); // fast wie die Baeume
+    // Hoher duenner Stamm
+    const stamm = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 7, 6), mat);
+    stamm.position.y = 3.5;
+    g.add(stamm);
+    // Zwei gestapelte Kronen-Kegel
+    const krone1 = new THREE.Mesh(new THREE.ConeGeometry(2.2, 5, 7), mat);
+    krone1.position.y = 8;
+    g.add(krone1);
+    const krone2 = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4.5, 7), mat);
+    krone2.position.y = 10.5;
+    g.add(krone2);
+    // Subtile menschliche Andeutung: Schulterstueck
+    const schulter = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.5, 0.15), mat);
+    schulter.position.y = 5.5;
+    g.add(schulter);
+    // Zwei duenne herabhaengende Arme
+    const armGeo = new THREE.CylinderGeometry(0.06, 0.05, 1.8, 5);
+    const linkerArm = new THREE.Mesh(armGeo, mat);
+    linkerArm.position.set(-0.35, 4.8, 0);
+    linkerArm.rotation.z = 0.2;
+    g.add(linkerArm);
+    const rechterArm = new THREE.Mesh(armGeo, mat);
+    rechterArm.position.set(0.35, 4.8, 0);
+    rechterArm.rotation.z = -0.2;
+    g.add(rechterArm);
+    g.userData.istBaumwanderer = true;
+    g.position.y = 0;
+    return g;
+  }
+
+  // --- Entitaets-Builder: Kriechendes Ding (flacher Schatten am Boden) ---
+  function baueKriechendesDing() {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x000000, emissive: 0x080005, roughness: 1, metalness: 0,
+    });
+    const koerper = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.22, 0.5), mat);
+    koerper.position.y = 0.11;
+    g.add(koerper);
+    // Zwei stummelige Gliedmassen seitlich
+    const gliedGeo = new THREE.CylinderGeometry(0.07, 0.05, 0.5, 5);
+    const linkesGlied = new THREE.Mesh(gliedGeo, mat);
+    linkesGlied.position.set(-0.55, 0.1, 0);
+    linkesGlied.rotation.z = Math.PI / 2;
+    g.add(linkesGlied);
+    const rechtesGlied = new THREE.Mesh(gliedGeo, mat);
+    rechtesGlied.position.set(0.55, 0.1, 0);
+    rechtesGlied.rotation.z = -Math.PI / 2;
+    g.add(rechtesGlied);
+    g.position.y = 0.1;
+    return g;
+  }
+
+  // --- Entitaets-Builder: Hohler Mann (featureloses Menschen-Silhouette) ---
+  function baueHohlerMann() {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x000000, emissive: 0x000000, roughness: 1, metalness: 0,
+      transparent: true, opacity: 1.0,
+    });
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 1.4, 8), mat);
+    torso.position.y = 0.9;
+    g.add(torso);
+    const beinGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.9, 6);
+    const linkesBein = new THREE.Mesh(beinGeo, mat);
+    linkesBein.position.set(-0.15, 0.45, 0);
+    g.add(linkesBein);
+    const rechtesBein = new THREE.Mesh(beinGeo, mat);
+    rechtesBein.position.set(0.15, 0.45, 0);
+    g.add(rechtesBein);
+    const kopf = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), mat);
+    kopf.position.y = 1.85;
+    g.add(kopf);
+    const schultern = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.2), mat);
+    schultern.position.y = 1.5;
+    g.add(schultern);
+    const armGeo = new THREE.CylinderGeometry(0.07, 0.06, 1.1, 6);
+    const linkerArm = new THREE.Mesh(armGeo, mat);
+    linkerArm.position.set(-0.42, 1.0, 0);
+    linkerArm.rotation.z = 0.18;
+    g.add(linkerArm);
+    const rechterArm = new THREE.Mesh(armGeo, mat);
+    rechterArm.position.set(0.42, 1.0, 0);
+    rechterArm.rotation.z = -0.18;
+    g.add(rechterArm);
+    g.userData.hohlerMat = mat;
+    g.position.y = 0;
+    return g;
+  }
+
+  // --- Entitaets-Builder: Falsche Huette (uncanny Kopie der echten Huette) ---
+  function baueFalscheHuette() {
+    const g = new THREE.Group();
+    // Wie die echte Huette, aber mit leicht falschen Materialien
+    const huetteMat = new THREE.MeshLambertMaterial({
+      color: 0x2a1a08, transparent: true, opacity: 1, // leicht gruenlich-braun
+    });
+    const huette = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 5), huetteMat);
+    huette.position.y = 2;
+    g.add(huette);
+    const dachMat = new THREE.MeshLambertMaterial({
+      color: 0x3f2516, transparent: true, opacity: 1,
+    });
+    const dach = new THREE.Mesh(new THREE.ConeGeometry(4, 2.5, 4), dachMat);
+    dach.position.y = 5.25;
+    dach.rotation.y = Math.PI / 4;
+    g.add(dach);
+    const tuerMat = new THREE.MeshLambertMaterial({
+      color: 0x140b04, transparent: true, opacity: 1,
+    });
+    const tuer = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 0.1), tuerMat);
+    tuer.position.set(0, 1, 2.55);
+    g.add(tuer);
+    // Leicht falsches, dimmeres und orangeres Licht
+    const licht = new THREE.PointLight(0xffaa22, 0.6, 14);
+    licht.position.set(0, 3, 3);
+    g.add(licht);
+    boesesMonsterSystem.falschesLicht = licht;
+    g.scale.setScalar(0.92); // leicht kleiner - unheimlich
+    g.position.y = 0;
+    return g;
+  }
+
+  // Boese Entitaet aus der Szene entfernen und Zustand zuruecksetzen
+  function boesesMonsterEntfernen(mitFade) {
+    if (boesesMonsterSystem.entitaet) {
+      szene.remove(boesesMonsterSystem.entitaet);
+      boesesMonsterSystem.entitaet = null;
+    }
+    boesesMonsterSystem.aktiv = null;
+    boesesMonsterSystem.timer = 0;
+    boesesMonsterSystem.baumZiel = null;
+    boesesMonsterSystem.baumZielTimer = 0;
+    boesesMonsterSystem.baumBeobachtet = false;
+    boesesMonsterSystem.kriechBurstTimer = 0;
+    boesesMonsterSystem.kriechPauseTimer = 0;
+    boesesMonsterSystem.kriechBewegt = false;
+    boesesMonsterSystem.kriechGesamtZeit = 0;
+    boesesMonsterSystem.hohlerFading = false;
+    boesesMonsterSystem.falscheHuetteFading = false;
+    boesesMonsterSystem.falschesLicht = null;
+  }
+
+  // Eine boese Entitaet spawnen (gewichtete Auswahl)
+  function boesesMonsterSpawnen(abstandZurHuette, abstandZumMonster) {
+    if (spielBeendet || spielPausiert || !spielLaeuft) return;
+    if (boesesMonsterSystem.entitaet !== null) return;
+    if (halluzinatioSystem.entitaet !== null) return; // nicht mit Halluzination ueberlappen
+
+    // Gewichtete Liste aufbauen
+    const gewichte = [
+      { typ: 'baumwanderer', g: 1 },
+      { typ: 'kriechend', g: 3 },
+      { typ: 'hohlerMann', g: 3 },
+      { typ: 'falscheHuette', g: abstandZurHuette < 25 ? 0.5 : 0 },
+    ];
+    let summe = 0;
+    gewichte.forEach(e => summe += e.g);
+    if (summe <= 0) return;
+    let wahl = Math.random() * summe;
+    let typ = 'kriechend';
+    for (const e of gewichte) {
+      wahl -= e.g;
+      if (wahl <= 0) { typ = e.typ; break; }
+    }
+
+    const vorwaerts = kameraVorwaertsBoden();
+    let entitaet = null;
+    let pos = new THREE.Vector3();
+
+    if (typ === 'baumwanderer') {
+      // 12-20 Einheiten, niemals im direkten Blickfeld
+      let versuch = 0;
+      do {
+        const winkel = Math.random() * Math.PI * 2;
+        const dist = 12 + Math.random() * 8;
+        pos.set(kamera.position.x + Math.cos(winkel) * dist, 0, kamera.position.z + Math.sin(winkel) * dist);
+        versuch++;
+      } while (positionImBlickfeld(pos) && versuch < 20);
+      entitaet = baueBaumwanderer();
+      boesesMonsterSystem.maxZeit = 25 + Math.random() * 15;
+      boesesMonsterSystem.baumZiel = null;
+      boesesMonsterSystem.baumZielTimer = 0;
+
+    } else if (typ === 'kriechend') {
+      // Erscheint naeher bei jedem Spawn
+      const dist = boesesMonsterSystem.kriechAbstand;
+      boesesMonsterSystem.kriechAbstand = Math.max(6, boesesMonsterSystem.kriechAbstand - 2);
+      let versuch = 0;
+      do {
+        const winkel = Math.random() * Math.PI * 2;
+        pos.set(kamera.position.x + Math.cos(winkel) * dist, 0.1, kamera.position.z + Math.sin(winkel) * dist);
+        versuch++;
+      } while (positionImBlickfeld(pos) && versuch < 20);
+      entitaet = baueKriechendesDing();
+      boesesMonsterSystem.maxZeit = 4;
+      boesesMonsterSystem.kriechGesamtZeit = 0;
+      boesesMonsterSystem.kriechBewegt = false;
+      boesesMonsterSystem.kriechPauseTimer = 0.3 + Math.random() * 0.3;
+      // Jump-Scare-Sound beim Erscheinen
+      kriechSchreck((Math.random() - 0.5) * 1.8);
+
+    } else if (typ === 'hohlerMann') {
+      // Plötzlich seitlich vor dem Spieler, leicht ausserhalb FOV
+      const seite = Math.random() < 0.5 ? -1 : 1;
+      const offsetWinkel = (10 + Math.random() * 10) * Math.PI / 180 * seite;
+      const dir = vorwaerts.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), offsetWinkel);
+      const dist = 8 + Math.random() * 6;
+      pos.set(kamera.position.x + dir.x * dist, 0, kamera.position.z + dir.z * dist);
+      entitaet = baueHohlerMann();
+      boesesMonsterSystem.maxZeit = 12;
+      boesesMonsterSystem.hohlerFading = false;
+      hohlerThud();
+
+    } else if (typ === 'falscheHuette') {
+      // 15-25 Einheiten entfernt, im Nebel, fern der echten Huette
+      let versuch = 0;
+      do {
+        const winkel = Math.random() * Math.PI * 2;
+        const dist = 15 + Math.random() * 10;
+        pos.set(kamera.position.x + Math.cos(winkel) * dist, 0, kamera.position.z + Math.sin(winkel) * dist);
+        versuch++;
+      } while (pos.distanceTo(HUETTEN_POSITION) < 15 && versuch < 30);
+      if (pos.distanceTo(HUETTEN_POSITION) < 15) return; // zu nah an echter Huette - abbrechen
+      entitaet = baueFalscheHuette();
+      boesesMonsterSystem.maxZeit = 999; // verschwindet nur durch Annaeherung
+      boesesMonsterSystem.falscheHuetteFading = false;
+    }
+
+    if (!entitaet) return;
+    entitaet.position.x = pos.x;
+    entitaet.position.z = pos.z;
+    // Der Entitaet zum Spieler zudrehen
+    entitaet.lookAt(kamera.position.x, entitaet.position.y, kamera.position.z);
+    szene.add(entitaet);
+    boesesMonsterSystem.entitaet = entitaet;
+    boesesMonsterSystem.aktiv = typ;
+    boesesMonsterSystem.timer = 0;
+  }
+
+  // Jump-Scare-Sound fuer das kriechende Ding
+  function kriechSchreck(panX) {
+    if (!audioKontext) return;
+    const jetzt = audioKontext.currentTime;
+    const rauschQuelle = audioKontext.createBufferSource();
+    rauschQuelle.buffer = rauschPuffer;
+    const filter = audioKontext.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 3000;
+    const gain = audioKontext.createGain();
+    gain.gain.setValueAtTime(0.3, jetzt);
+    gain.gain.exponentialRampToValueAtTime(0.001, jetzt + 0.08);
+    const panner = audioKontext.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, panX));
+    rauschQuelle.connect(filter);
+    filter.connect(gain);
+    gain.connect(panner);
+    panner.connect(audioKontext.destination);
+    rauschQuelle.start(jetzt);
+    rauschQuelle.stop(jetzt + 0.1);
+  }
+
+  // Leiser tiefer Thud beim Erscheinen des Hohlen Mannes
+  function hohlerThud() {
+    if (!audioKontext) return;
+    const jetzt = audioKontext.currentTime;
+    const osc = audioKontext.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 45;
+    const gain = audioKontext.createGain();
+    gain.gain.setValueAtTime(0.0, jetzt);
+    gain.gain.linearRampToValueAtTime(0.2, jetzt + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, jetzt + 0.35);
+    osc.connect(gain);
+    gain.connect(audioKontext.destination);
+    osc.start(jetzt);
+    osc.stop(jetzt + 0.4);
+  }
+
+  // Weicher "falscher Ton" wenn die falsche Huette verschwindet
+  function falscheHuetteTon() {
+    if (!audioKontext) return;
+    const jetzt = audioKontext.currentTime;
+    [311, 370].forEach(freq => {
+      const osc = audioKontext.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const gain = audioKontext.createGain();
+      gain.gain.setValueAtTime(0.0, jetzt);
+      gain.gain.linearRampToValueAtTime(0.08, jetzt + 0.2);
+      gain.gain.exponentialRampToValueAtTime(0.001, jetzt + 1.5);
+      osc.connect(gain);
+      gain.connect(audioKontext.destination);
+      osc.start(jetzt);
+      osc.stop(jetzt + 1.6);
+    });
+  }
+
+  // Boeses-Monster-System aktualisieren - pro Typ eigenes Verhalten
+  function boesesMonsterAktualisieren(deltaZeit, abstandZumMonster, abstandZurHuette) {
+    if (!spielLaeuft || spielPausiert || spielBeendet) return;
+
+    // Aktive Entitaet behandeln
+    if (boesesMonsterSystem.entitaet) {
+      const g = boesesMonsterSystem.entitaet;
+      const typ = boesesMonsterSystem.aktiv;
+      boesesMonsterSystem.timer += deltaZeit;
+      const spielerPos = new THREE.Vector3(kamera.position.x, 0, kamera.position.z);
+      const entPos = new THREE.Vector3(g.position.x, 0, g.position.z);
+      const abstand = spielerPos.distanceTo(entPos);
+
+      if (typ === 'baumwanderer') {
+        const beobachtet = spielerSchautAufEntitaet(g);
+        boesesMonsterSystem.baumBeobachtet = beobachtet;
+        // Bewegt sich nur wenn NICHT beobachtet
+        if (!beobachtet) {
+          boesesMonsterSystem.baumZielTimer -= deltaZeit;
+          if (!boesesMonsterSystem.baumZiel || boesesMonsterSystem.baumZielTimer <= 0) {
+            // Neues Ziel: zufaellige nahe Baumposition
+            if (baeumePositionen.length > 0) {
+              const bp = baeumePositionen[Math.floor(Math.random() * baeumePositionen.length)];
+              boesesMonsterSystem.baumZiel = new THREE.Vector3(bp.x, 0, bp.z);
+            } else {
+              boesesMonsterSystem.baumZiel = new THREE.Vector3(
+                g.position.x + (Math.random() - 0.5) * 6, 0, g.position.z + (Math.random() - 0.5) * 6);
+            }
+            boesesMonsterSystem.baumZielTimer = 4 + Math.random() * 4;
+          }
+          // Langsam zum Ziel driften (0.4 E/s)
+          const ziel = boesesMonsterSystem.baumZiel;
+          const ri = new THREE.Vector3(ziel.x - g.position.x, 0, ziel.z - g.position.z);
+          if (ri.length() > 0.1) {
+            ri.normalize();
+            g.position.x += ri.x * 0.4 * deltaZeit;
+            g.position.z += ri.z * 0.4 * deltaZeit;
+          }
+        }
+        // Despawn nach Zeit oder bei Naehe (< 4)
+        if (boesesMonsterSystem.timer >= boesesMonsterSystem.maxZeit || abstand < 4) {
+          boesesMonsterEntfernen(true);
+          boesesMonsterSystem.naechsteSpawn = 90 + Math.random() * 50;
+        }
+
+      } else if (typ === 'kriechend') {
+        boesesMonsterSystem.kriechGesamtZeit += deltaZeit;
+        // Taschenlampe an und innerhalb 10 -> sofort verschwinden
+        if (taschenlampeAn && taschenlampe.visible && abstand < 10) {
+          boesesMonsterEntfernen(false);
+          boesesMonsterSystem.naechsteSpawn = 45 + Math.random() * 30;
+          return;
+        }
+        // Bewegung in schnellen Schueben
+        if (boesesMonsterSystem.kriechBewegt) {
+          boesesMonsterSystem.kriechBurstTimer -= deltaZeit;
+          const ri = new THREE.Vector3(spielerPos.x - g.position.x, 0, spielerPos.z - g.position.z).normalize();
+          // Seitlicher Versatz
+          const perp = new THREE.Vector3(-ri.z, 0, ri.x).multiplyScalar(g.userData.kriechVersatz || 0);
+          g.position.x += (ri.x * 9 + perp.x) * deltaZeit;
+          g.position.z += (ri.z * 9 + perp.z) * deltaZeit;
+          if (boesesMonsterSystem.kriechBurstTimer <= 0) {
+            boesesMonsterSystem.kriechBewegt = false;
+            boesesMonsterSystem.kriechPauseTimer = 0.6 + Math.random() * 0.6;
+          }
+        } else {
+          boesesMonsterSystem.kriechPauseTimer -= deltaZeit;
+          if (boesesMonsterSystem.kriechPauseTimer <= 0) {
+            boesesMonsterSystem.kriechBewegt = true;
+            boesesMonsterSystem.kriechBurstTimer = 0.3 + Math.random() * 0.2;
+            g.userData.kriechVersatz = (Math.random() - 0.5) * 1.0; // +-0.5
+          }
+        }
+        g.lookAt(spielerPos.x, g.position.y, spielerPos.z);
+        if (boesesMonsterSystem.kriechGesamtZeit >= boesesMonsterSystem.maxZeit) {
+          boesesMonsterEntfernen(false);
+          boesesMonsterSystem.naechsteSpawn = 45 + Math.random() * 30;
+        }
+
+      } else if (typ === 'hohlerMann') {
+        const mat = g.userData.hohlerMat;
+        // Taschenlampe direkt darauf gerichtet -> schnell verblassen
+        const richtung = new THREE.Vector3().subVectors(g.position, kamera.position).normalize();
+        const vorwaerts = new THREE.Vector3(0, 0, -1).applyQuaternion(kamera.quaternion);
+        const dot = vorwaerts.dot(richtung);
+        if (taschenlampeAn && taschenlampe.visible && dot > 0.97) {
+          boesesMonsterSystem.hohlerFading = true;
+          mat.opacity -= 3 * deltaZeit;
+        } else if (abstand < 3) {
+          boesesMonsterSystem.hohlerFading = true;
+          mat.opacity -= 0.8 * deltaZeit;
+        }
+        if (boesesMonsterSystem.hohlerFading && mat.opacity <= 0) {
+          boesesMonsterEntfernen(false);
+          boesesMonsterSystem.naechsteSpawn = 60 + Math.random() * 40;
+        } else if (boesesMonsterSystem.timer >= boesesMonsterSystem.maxZeit) {
+          boesesMonsterEntfernen(false);
+          boesesMonsterSystem.naechsteSpawn = 60 + Math.random() * 40;
+        }
+
+      } else if (typ === 'falscheHuette') {
+        // Verblasst bei Annaeherung (< 6)
+        if (abstand < 6) boesesMonsterSystem.falscheHuetteFading = true;
+        if (boesesMonsterSystem.falscheHuetteFading) {
+          let nochSichtbar = false;
+          g.traverse(obj => {
+            if (obj.isMesh && obj.material) {
+              obj.material.opacity -= 0.5 * deltaZeit;
+              if (obj.material.opacity > 0) nochSichtbar = true;
+            }
+          });
+          // Licht ausdimmen
+          if (boesesMonsterSystem.falschesLicht) {
+            boesesMonsterSystem.falschesLicht.intensity = Math.max(0, boesesMonsterSystem.falschesLicht.intensity - 0.5 * deltaZeit);
+          }
+          if (!nochSichtbar) {
+            falscheHuetteTon();
+            boesesMonsterEntfernen(false);
+            boesesMonsterSystem.naechsteSpawn = 120 + Math.random() * 60;
+          }
+        }
+      }
+      return;
+    }
+
+    // Kein aktives Event - auf naechsten Spawn warten
+    boesesMonsterSystem.naechsteSpawn -= deltaZeit;
+    if (boesesMonsterSystem.naechsteSpawn > 0) return;
+
+    let chance = 0.4;
+    if (abstandZumMonster < 12) chance += 0.3;
+    if (abstandZurHuette < 15) chance += 0.2;
+    if (Math.random() < chance) {
+      boesesMonsterSpawnen(abstandZurHuette, abstandZumMonster);
+    }
+    if (!boesesMonsterSystem.entitaet) {
+      boesesMonsterSystem.naechsteSpawn = 10 + Math.random() * 10;
+    }
+  }
+
   function eventSystemAktualisieren(deltaZeit, abstandZumMonster) {
     if (!spielLaeuft || spielPausiert || spielBeendet) return;
 
@@ -2667,6 +3115,11 @@
     halluzinatioSystem.naechsteSpawn = 60 + Math.random() * 30;
     document.getElementById('filmkorn').classList.remove('stoerung');
 
+    // Boeses-Monster-System zuruecksetzen
+    boesesMonsterEntfernen(false);
+    boesesMonsterSystem.naechsteSpawn = 45 + Math.random() * 30;
+    boesesMonsterSystem.kriechAbstand = 14;
+
     // Lampe zuruecksetzen
     lampe.blackoutAktiv = false;
     lampe.blackoutTimer = 0;
@@ -2857,6 +3310,9 @@
 
     // Halluzinations-Entitaeten
     halluzinatioSystemAktualisieren(deltaZeit, abstandZumMonster || 999, abstandZurHuette);
+
+    // Boese sekundaere Horror-Entitaeten
+    boesesMonsterAktualisieren(deltaZeit, abstandZumMonster || 999, abstandZurHuette);
 
     // Kamera-Shake bei naher Bedrohung (nach Positionssetzung)
     kameraShake(abstandZumMonster);
