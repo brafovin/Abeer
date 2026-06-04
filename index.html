@@ -176,6 +176,28 @@
       letter-spacing: 2px;
     }
 
+    /* Münzen-Anzeige oben rechts */
+    #muenzenAnzeige {
+      position: absolute;
+      top: 48px;
+      right: 20px;
+      font-size: 15px;
+      color: #ffd700;
+      text-shadow: 0 0 10px #ffaa00, 0 0 20px #ff8800;
+      letter-spacing: 2px;
+    }
+    #muenzenBonus {
+      position: absolute;
+      top: 74px;
+      right: 20px;
+      font-size: 11px;
+      color: #ffcc44;
+      letter-spacing: 1px;
+      opacity: 0;
+      transition: opacity 0.4s;
+    }
+    #muenzenBonus.sichtbar { opacity: 1; }
+
     /* Warnung wenn Monster nah ist - blinkt rot */
     #monsterWarnung {
       position: absolute;
@@ -640,6 +662,8 @@
     <div id="entfernungsAnzeige">Hütte: -- m</div>
     <div id="entfernungsBalkenRahmen"><div id="entfernungsBalken"></div></div>
     <div id="taschenlampeStatus">Taschenlampe: AN</div>
+    <div id="muenzenAnzeige">MÜNZEN: 0</div>
+    <div id="muenzenBonus"></div>
     <div id="monsterWarnung">ACHTUNG! ES IST NAH!</div>
     <div id="fadenkreuz"></div>
     <div id="gefahrRand"></div>
@@ -3081,6 +3105,132 @@
     einfacheFeinde.length = 0;
   }
 
+  // ================================================================
+  // MÜNZEN-SYSTEM
+  // ================================================================
+  let muenzenAnzahl = 0;
+  const muenzen = [];
+  let muenzenSchutzTimer = 0; // 10-Münzen-Bonus: reduziert Feind-Spawn kurz
+  let muenzenBonusTimer  = 0; // Wie lange der Bonus-Text sichtbar bleibt
+
+  function muenzKlangSpielen() {
+    if (!audioKontext) return;
+    const jetzt = audioKontext.currentTime;
+    // Einfacher Dur-Dreiklang als Jingle
+    [1047, 1319, 1568].forEach((freq, i) => {
+      const osc  = audioKontext.createOscillator();
+      const gain = audioKontext.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0,   jetzt + i * 0.07);
+      gain.gain.linearRampToValueAtTime(0.18, jetzt + i * 0.07 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, jetzt + i * 0.07 + 0.35);
+      osc.connect(gain);
+      gain.connect(audioKontext.destination);
+      osc.start(jetzt + i * 0.07);
+      osc.stop(jetzt + i * 0.07 + 0.36);
+    });
+  }
+
+  function muenzeSpawnen(weltX, weltZ) {
+    if (!spielLaeuft || spielBeendet) return;
+
+    const geo = new THREE.SphereGeometry(0.22, 10, 10);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffd700,
+      emissive: 0xffaa00,
+      emissiveIntensity: 3.0,
+      roughness: 0.2,
+      metalness: 0.8,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+
+    // Basishoehe 0.6 + Schwebung per userData
+    mesh.position.set(
+      Math.max(-37, Math.min(37, weltX)),
+      0.6,
+      Math.max(-37, Math.min(37, weltZ))
+    );
+    mesh.userData.basisY   = 0.6;
+    mesh.userData.phase    = Math.random() * Math.PI * 2;
+    mesh.userData.drehung  = (Math.random() - 0.5) * 2; // rad/s
+
+    // Goldenes Licht damit die Münze durch Nebel leuchtet
+    const licht = new THREE.PointLight(0xffcc00, 3.5, 7);
+    licht.position.set(0, 0, 0);
+    mesh.add(licht);
+
+    szene.add(mesh);
+    muenzen.push(mesh);
+    console.log('COIN SPAWNED');
+  }
+
+  function muenzenAktualisieren(deltaZeit) {
+    if (!spielLaeuft || spielPausiert || spielBeendet) return;
+
+    // Bonus-Timer herunterzaehlen
+    if (muenzenSchutzTimer > 0) {
+      muenzenSchutzTimer -= deltaZeit;
+      if (muenzenSchutzTimer < 0) muenzenSchutzTimer = 0;
+    }
+    if (muenzenBonusTimer > 0) {
+      muenzenBonusTimer -= deltaZeit;
+      if (muenzenBonusTimer <= 0) {
+        document.getElementById('muenzenBonus').classList.remove('sichtbar');
+      }
+    }
+
+    for (let i = muenzen.length - 1; i >= 0; i--) {
+      const m = muenzen[i];
+
+      // Schwebende Animation
+      m.userData.phase += deltaZeit * 2.2;
+      m.position.y = m.userData.basisY + Math.sin(m.userData.phase) * 0.18;
+
+      // Langsame Eigenrotation
+      m.rotation.y += m.userData.drehung * deltaZeit;
+
+      // Emissive pulsieren
+      if (m.material) {
+        m.material.emissiveIntensity = 2.5 + Math.sin(m.userData.phase * 1.5) * 1.0;
+      }
+
+      // Einsammel-Prüfung (< 2 m)
+      const dx = spieler.position.x - m.position.x;
+      const dz = spieler.position.z - m.position.z;
+      if (Math.sqrt(dx * dx + dz * dz) < 2.0) {
+        szene.remove(m);
+        muenzen.splice(i, 1);
+        muenzenAnzahl++;
+        document.getElementById('muenzenAnzeige').textContent = 'MÜNZEN: ' + muenzenAnzahl;
+        muenzKlangSpielen();
+        console.log('COIN COLLECTED');
+
+        // Bonus alle 5 Münzen: Lichtflackern unterdrücken
+        if (muenzenAnzahl % 5 === 0) {
+          lampeFlickerZeit = 12; // naechstes Flackern erst nach 12s
+          muenzenBonusTimer = 4;
+          const bonusEl = document.getElementById('muenzenBonus');
+          bonusEl.textContent = '✦ LICHT STABILISIERT';
+          bonusEl.classList.add('sichtbar');
+        }
+        // Bonus alle 10 Münzen: Feind-Spawn-Schutz fuer 20s
+        if (muenzenAnzahl % 10 === 0) {
+          muenzenSchutzTimer = 20;
+          muenzenBonusTimer = 5;
+          const bonusEl = document.getElementById('muenzenBonus');
+          bonusEl.textContent = '✦ SCHUTZ AKTIV (20s)';
+          bonusEl.classList.add('sichtbar');
+        }
+      }
+    }
+  }
+
+  function alleMuenzenEntfernen() {
+    muenzen.forEach(m => { if (m) szene.remove(m); });
+    muenzen.length = 0;
+  }
+
   // Hilfsfunktion: Wave-Ankuendigung anzeigen und nach `dauer` Sek. ausblenden
   function wellenAnsageAnzeigen(text, dauer) {
     const el = document.getElementById('wellenAnsage');
@@ -3343,6 +3493,16 @@
           // 1-2 leuchtend rote Feinde spawnen
           const anzFeinde = 1 + Math.floor(Math.random() * 2);
           for (let fi = 0; fi < anzFeinde; fi++) einfachenFeindSpawnen();
+          // 1-3 Münzen in riskanten Zonen spawnen
+          const anzMuenzen = 1 + Math.floor(Math.random() * 3);
+          for (let mi = 0; mi < anzMuenzen; mi++) {
+            const winkel = Math.random() * Math.PI * 2;
+            const dist   = 8 + Math.random() * 12;
+            muenzeSpawnen(
+              spieler.position.x + Math.cos(winkel) * dist,
+              spieler.position.z + Math.sin(winkel) * dist
+            );
+          }
         }
         break;
       }
@@ -3650,6 +3810,8 @@
     let chance = 0.4;
     if (abstandZumMonster < 12) chance += 0.3;
     if (abstandZurHuette < 15) chance += 0.2;
+    // Münzen-Schutz: 10-Münzen-Bonus reduziert Spawn-Chance auf 0
+    if (muenzenSchutzTimer > 0) chance = 0;
     if (Math.random() < chance) {
       boesesMonsterSpawnen(abstandZurHuette, abstandZumMonster);
     }
@@ -4014,6 +4176,13 @@
     if (lichtInstEl) lichtInstEl.style.display = 'none';
     const wellenAnsEl = document.getElementById('wellenAnsage');
     if (wellenAnsEl) wellenAnsEl.style.display = 'none';
+    // Münzen zurücksetzen
+    alleMuenzenEntfernen();
+    muenzenAnzahl = 0;
+    muenzenSchutzTimer = 0;
+    muenzenBonusTimer  = 0;
+    document.getElementById('muenzenAnzeige').textContent = 'MÜNZEN: 0';
+    document.getElementById('muenzenBonus').classList.remove('sichtbar');
 
     tasten.w = tasten.a = tasten.s = tasten.d = false;
 
@@ -4239,6 +4408,9 @@
     // Sichtbares Taschenlampen-Flackern (neue Feature)
     lampeFlickerAktualisieren(deltaZeit);
 
+    // Münzen-System
+    muenzenAktualisieren(deltaZeit);
+
     // Kamera-Shake bei naher Bedrohung (nach Positionssetzung)
     kameraShake(abstandZumMonster);
 
@@ -4351,9 +4523,21 @@
     if (typeof wellenSystemAktualisieren !== 'function') fehler = true;
     if (typeof einfachenFeindSpawnen !== 'function') fehler = true;
     if (typeof lampeFlickerAktualisieren !== 'function') fehler = true;
+    if (typeof muenzeSpawnen !== 'function') fehler = true;
     if (!szene || !renderer || !kamera) fehler = true;
     const fehlerEl = document.getElementById('fehlerAnzeige');
-    if (fehlerEl) fehlerEl.style.display = fehler ? 'block' : 'none';
+    if (fehlerEl) {
+      fehlerEl.textContent = fehler ? 'ERROR: SYSTEM NOT RUNNING' : '';
+      fehlerEl.style.display = fehler ? 'block' : 'none';
+    }
+    // Münzen-Fail-Safe
+    const muenzenEl = document.getElementById('muenzenAnzeige');
+    if (!muenzenEl) {
+      const div = document.createElement('div');
+      div.style.cssText = 'position:fixed;top:50px;right:20px;color:red;font-size:13px;z-index:9999';
+      div.textContent = 'ERROR: COIN SYSTEM FAILED';
+      document.body.appendChild(div);
+    }
   }, 1000);
 
   </script>
