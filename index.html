@@ -509,6 +509,71 @@
     }
     #pulsCooldown.sichtbar { opacity: 1; }
 
+    /* ============================================================
+       DEBUG / NEW FEATURE OVERLAYS
+       ============================================================ */
+    #debugInfo {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      color: #00ff44;
+      font-size: 11px;
+      font-family: monospace;
+      z-index: 9999;
+      pointer-events: none;
+      text-shadow: 0 0 6px #00ff44;
+      letter-spacing: 1px;
+    }
+
+    #wellenAnsage {
+      position: fixed;
+      top: 38%;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #ff2200;
+      font-size: 36px;
+      font-family: 'Cinzel', Georgia, serif;
+      letter-spacing: 5px;
+      text-align: center;
+      text-shadow: 0 0 30px #ff0000, 0 0 60px #880000;
+      pointer-events: none;
+      z-index: 9998;
+      display: none;
+      animation: wellenPuls 0.6s ease-in-out infinite;
+    }
+    @keyframes wellenPuls {
+      0%, 100% { opacity: 1; transform: translateX(-50%) scale(1); }
+      50%       { opacity: 0.7; transform: translateX(-50%) scale(1.04); }
+    }
+
+    #lichtInstabilAnzeige {
+      position: fixed;
+      top: 72px;
+      right: 20px;
+      color: #ffaa00;
+      font-size: 13px;
+      font-family: monospace;
+      z-index: 9999;
+      pointer-events: none;
+      text-shadow: 0 0 8px #ff8800;
+      display: none;
+      animation: blinken 0.3s infinite;
+    }
+
+    #fehlerAnzeige {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: #ff0000;
+      font-size: 22px;
+      font-family: monospace;
+      z-index: 99999;
+      pointer-events: none;
+      display: none;
+      text-shadow: 0 0 12px #ff0000;
+    }
+
     /* Wellen-Dunkelheits-Overlay */
     #wellenDunkel {
       position: fixed;
@@ -586,6 +651,12 @@
   </div>
   <!-- Wellen-Dunkelheits-Overlay (unter Vignette) -->
   <div id="wellenDunkel"></div>
+
+  <!-- Debug + neue Feature-Overlays -->
+  <div id="debugInfo">SYSTEM ACTIVE</div>
+  <div id="wellenAnsage"></div>
+  <div id="lichtInstabilAnzeige">⚡ LICHT INSTABIL</div>
+  <div id="fehlerAnzeige">ERROR: SYSTEM NOT RUNNING</div>
 
   <!-- Startbildschirm -->
   <div class="overlay" id="startBildschirm">
@@ -676,7 +747,7 @@
     aktiv: false,          // Laeuft gerade eine Welle?
     phase: 'ruhig',        // 'ruhig' | 'ankuendigung' | 'aktiv' | 'abklingen'
     timer: 0,              // Sekunden im aktuellen Zustand
-    naechsteWelle: 70 + Math.random() * 50,  // Sekunden bis zur ersten Welle
+    naechsteWelle: 15 + Math.random() * 15,  // Sekunden bis zur ersten Welle
     welleDauer: 0,         // Zufaellige Dauer der aktuellen Welle (20-40s)
     rundenNummer: 0,       // Wie viele Wellen bisher
     // Wellen-Schattenwesen (max 3, einfache Kugel-Silhouetten)
@@ -2876,6 +2947,150 @@
   }
 
   // ================================================================
+  // SICHTBARE TASCHENLAMPEN-FLACKERN (alle 5-10s)
+  // ================================================================
+  let lampeFlickerZeit = 5 + Math.random() * 5;
+  let lampeFlickerAktiv = false;
+  let lampeFlickerTimer = 0;
+  let lichtInstabilAnzeigeTimer = 0;
+
+  function lampeFlickerAktualisieren(deltaZeit) {
+    if (!spielLaeuft || spielPausiert || spielBeendet || !taschenlampeAn) return;
+
+    // Countdown zum naechsten Flackern
+    lampeFlickerZeit -= deltaZeit;
+
+    if (lampeFlickerAktiv) {
+      lampeFlickerTimer -= deltaZeit;
+      // Aggressives Flackern: abwechselnd sehr hell und dunkel
+      taschenlampe.intensity = Math.random() < 0.45 ? 0.05 : TASCHENLAMPE_BASIS * 3;
+      fuellLicht.intensity   = Math.random() < 0.45 ? 0   : 0.4;
+      // Bildschirm kurz abdunkeln
+      const vig = document.getElementById('vignette');
+      if (vig) vig.style.opacity = Math.random() < 0.4 ? '0.95' : '0.55';
+      if (lampeFlickerTimer <= 0) {
+        lampeFlickerAktiv = false;
+        lampeFlickerZeit  = 5 + Math.random() * 5;
+        taschenlampe.intensity = TASCHENLAMPE_BASIS;
+        fuellLicht.intensity   = 0.22;
+        const vig2 = document.getElementById('vignette');
+        if (vig2) vig2.style.opacity = '0.7';
+      }
+    } else if (lampeFlickerZeit <= 0) {
+      lampeFlickerAktiv = true;
+      lampeFlickerTimer = 0.4 + Math.random() * 0.3;
+      lichtInstabilAnzeigeTimer = 3.5;
+      const el = document.getElementById('lichtInstabilAnzeige');
+      if (el) el.style.display = 'block';
+    }
+
+    if (lichtInstabilAnzeigeTimer > 0) {
+      lichtInstabilAnzeigeTimer -= deltaZeit;
+      if (lichtInstabilAnzeigeTimer <= 0) {
+        const el = document.getElementById('lichtInstabilAnzeige');
+        if (el) el.style.display = 'none';
+      }
+    }
+  }
+
+  // ================================================================
+  // EINFACHE SICHTBARE FEINDE - leuchtend rote Boxen
+  // Komplett separat vom Hauptmonster. Rein visuell / testbar.
+  // ================================================================
+  const einfacheFeinde = [];
+
+  function einfachenFeindSpawnen() {
+    if (!spielLaeuft || spielBeendet) return;
+
+    const geo = new THREE.BoxGeometry(0.9, 2.0, 0.9);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xff2200,
+      emissive: 0xff0000,
+      emissiveIntensity: 2.5,
+      roughness: 0.6,
+      metalness: 0,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+
+    const winkel = Math.random() * Math.PI * 2;
+    const dist   = 10 + Math.random() * 10;
+    mesh.position.set(
+      Math.max(-37, Math.min(37, spieler.position.x + Math.cos(winkel) * dist)),
+      1.0,
+      Math.max(-37, Math.min(37, spieler.position.z + Math.sin(winkel) * dist))
+    );
+
+    // Rotes Punktlicht damit man es auch durch Nebel sieht
+    const licht = new THREE.PointLight(0xff0000, 4, 10);
+    licht.position.set(0, 0.5, 0);
+    mesh.add(licht);
+
+    szene.add(mesh);
+    einfacheFeinde.push({ mesh, eingefroren: false, warEingefroren: false });
+    console.log('ENEMY SPAWNED');
+  }
+
+  function einfacheFeindeAktualisieren(deltaZeit) {
+    if (!spielLaeuft || spielPausiert || spielBeendet) return;
+
+    const kVor = new THREE.Vector3(0, 0, -1).applyQuaternion(kamera.quaternion);
+
+    for (let i = einfacheFeinde.length - 1; i >= 0; i--) {
+      const f = einfacheFeinde[i];
+      const g = f.mesh;
+
+      const toEnemy = new THREE.Vector3().subVectors(g.position, kamera.position);
+      const dist    = toEnemy.length();
+      const dot     = kVor.dot(toEnemy.clone().normalize());
+
+      f.warEingefroren = f.eingefroren;
+      f.eingefroren    = taschenlampeAn && !lampe.blackoutAktiv && dot > 0.86 && dist < 28;
+
+      if (f.eingefroren && !f.warEingefroren) {
+        console.log('ENEMY FROZEN');
+      }
+
+      if (!f.eingefroren && dist > 1.6) {
+        const ri = new THREE.Vector3(
+          spieler.position.x - g.position.x, 0,
+          spieler.position.z - g.position.z
+        ).normalize();
+        g.position.addScaledVector(ri, 2.2 * deltaZeit);
+        g.position.x = Math.max(-37, Math.min(37, g.position.x));
+        g.position.z = Math.max(-37, Math.min(37, g.position.z));
+      }
+
+      // Einfrieren visuell zeigen: Emission runter
+      if (g.material) {
+        g.material.emissiveIntensity = f.eingefroren
+          ? 0.4
+          : 2.0 + Math.sin(gesamtZeit * 6 + i) * 0.8;
+      }
+      g.lookAt(spieler.position.x, g.position.y, spieler.position.z);
+
+      // Entfernen wenn zu nah (berührt den Spieler)
+      if (dist < 1.5) {
+        szene.remove(g);
+        einfacheFeinde.splice(i, 1);
+      }
+    }
+  }
+
+  function alleEinfachenFeindeEntfernen() {
+    einfacheFeinde.forEach(f => { if (f.mesh) szene.remove(f.mesh); });
+    einfacheFeinde.length = 0;
+  }
+
+  // Hilfsfunktion: Wave-Ankuendigung anzeigen und nach `dauer` Sek. ausblenden
+  function wellenAnsageAnzeigen(text, dauer) {
+    const el = document.getElementById('wellenAnsage');
+    if (!el) return;
+    el.textContent = text;
+    el.style.display = 'block';
+    setTimeout(() => { el.style.display = 'none'; }, dauer * 1000);
+  }
+
+  // ================================================================
   // WELLEN-SYSTEM - Dunkelheitswellen / Survival-Runden
   // ================================================================
 
@@ -3114,14 +3329,20 @@
           welle.phase = 'aktiv';
           welle.timer = 0;
           welle.rundenNummer++;
-          // Wellendauer: 20-40s, kuerzer in fruehen Runden
-          welle.welleDauer = 20 + Math.random() * 20;
+          // Wellendauer: 15-25s
+          welle.welleDauer = 15 + Math.random() * 10;
           welle.maxSchatten = Math.min(3, 1 + Math.floor(welle.rundenNummer / 2));
           wellenDroneLautstaerke(0.09, 0.5);
-          // Ersten Schatten spawnen
+          // Bestehende Schatten-Silhouetten spawnen
           wellenSchattenSpawnen();
-          // Fog verdichten
-          szene.fog.density = welle.wellenNebelDichte;
+          // Fog stark verdichten (sichtbare Aenderung)
+          szene.fog.density = 0.18;
+          // SICHTBARE ANKUENDIGUNG
+          wellenAnsageAnzeigen('DUNKLE WELLE BEGINNT', 3);
+          console.log('WAVE STARTED');
+          // 1-2 leuchtend rote Feinde spawnen
+          const anzFeinde = 1 + Math.floor(Math.random() * 2);
+          for (let fi = 0; fi < anzFeinde; fi++) einfachenFeindSpawnen();
         }
         break;
       }
@@ -3148,13 +3369,19 @@
       }
 
       case 'abklingen': {
-        // 8-15 Sekunden Ruhe nach der Welle
-        if (welle.timer >= 8 + Math.random() * 7) {
+        // 5-10 Sekunden Ruhe nach der Welle
+        if (welle.timer >= 5 + Math.random() * 5) {
           welle.phase = 'ruhig';
           welle.timer = 0;
-          // Zeit bis zur naechsten Welle: 60-120s (kuerzer nahe Huette)
-          const basisKooldown = abstandZurHuette < 15 ? 45 : 70;
-          welle.naechsteWelle = basisKooldown + Math.random() * 50;
+          // Zeit bis zur naechsten Welle: 20-35s
+          const basisKooldown = abstandZurHuette < 15 ? 15 : 20;
+          welle.naechsteWelle = basisKooldown + Math.random() * 15;
+          // Fog normalisieren
+          szene.fog.density = NEBEL_BASIS_DICHTE;
+          wellenAnsageAnzeigen('WELLE BEENDET', 2.5);
+          console.log('WAVE ENDED');
+          // Rote Feinde aus dieser Welle entfernen
+          alleEinfachenFeindeEntfernen();
         }
         break;
       }
@@ -3768,7 +3995,7 @@
     welle.aktiv = false;
     welle.phase = 'ruhig';
     welle.timer = 0;
-    welle.naechsteWelle = 70 + Math.random() * 50;
+    welle.naechsteWelle = 15 + Math.random() * 15;
     welle.rundenNummer = 0;
     welle.maxSchatten = 3;
     welle.pulsVerfuegbar = true;
@@ -3777,6 +4004,16 @@
     document.getElementById('wellenAnzeige').classList.remove('sichtbar');
     document.getElementById('pulsCooldown').classList.remove('sichtbar', 'bereit');
     document.getElementById('wellenDunkel').style.background = 'rgba(0,0,0,0)';
+    // Neue Systeme zuruecksetzen
+    alleEinfachenFeindeEntfernen();
+    lampeFlickerZeit = 5 + Math.random() * 5;
+    lampeFlickerAktiv = false;
+    lampeFlickerTimer = 0;
+    lichtInstabilAnzeigeTimer = 0;
+    const lichtInstEl = document.getElementById('lichtInstabilAnzeige');
+    if (lichtInstEl) lichtInstEl.style.display = 'none';
+    const wellenAnsEl = document.getElementById('wellenAnsage');
+    if (wellenAnsEl) wellenAnsEl.style.display = 'none';
 
     tasten.w = tasten.a = tasten.s = tasten.d = false;
 
@@ -3996,6 +4233,12 @@
     // Boese sekundaere Horror-Entitaeten
     boesesMonsterAktualisieren(deltaZeit, abstandZumMonster || 999, abstandZurHuette);
 
+    // Sichtbare rote Feinde (neue Feature)
+    einfacheFeindeAktualisieren(deltaZeit);
+
+    // Sichtbares Taschenlampen-Flackern (neue Feature)
+    lampeFlickerAktualisieren(deltaZeit);
+
     // Kamera-Shake bei naher Bedrohung (nach Positionssetzung)
     kameraShake(abstandZumMonster);
 
@@ -4101,6 +4344,17 @@
   kamera.rotation.y = Math.PI; // Richtung Huette schauen
 
   requestAnimationFrame(spielSchleife);
+
+  // FAIL-SAFE: pruefen ob kritische Systeme existieren
+  setTimeout(() => {
+    let fehler = false;
+    if (typeof wellenSystemAktualisieren !== 'function') fehler = true;
+    if (typeof einfachenFeindSpawnen !== 'function') fehler = true;
+    if (typeof lampeFlickerAktualisieren !== 'function') fehler = true;
+    if (!szene || !renderer || !kamera) fehler = true;
+    const fehlerEl = document.getElementById('fehlerAnzeige');
+    if (fehlerEl) fehlerEl.style.display = fehler ? 'block' : 'none';
+  }, 1000);
 
   </script>
 </body>
