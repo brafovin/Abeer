@@ -466,6 +466,84 @@
       animation: kornFlimmern 0.06s steps(8) infinite !important;
     }
 
+    /* ============================================================
+       WELLEN-SYSTEM HUD - Dunkelheitswelle Anzeige
+       ============================================================ */
+    #wellenAnzeige {
+      position: absolute;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.8s ease;
+    }
+    #wellenAnzeige.sichtbar { opacity: 1; }
+
+    #wellenText {
+      font-size: 13px;
+      color: #cc4444;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      text-shadow: 0 0 12px #880000;
+      animation: blinken 1.2s ease-in-out infinite;
+    }
+
+    /* Puls-Fähigkeit Cooldown-Anzeige unten rechts */
+    #pulsCooldown {
+      position: absolute;
+      bottom: 24px;
+      right: 24px;
+      font-size: 12px;
+      color: #aaaaaa;
+      letter-spacing: 2px;
+      text-shadow: 0 0 6px #444;
+      opacity: 0;
+      transition: opacity 0.4s;
+    }
+    #pulsCooldown.bereit {
+      color: #88aaff;
+      text-shadow: 0 0 10px #4466ff;
+      opacity: 1;
+    }
+    #pulsCooldown.sichtbar { opacity: 1; }
+
+    /* Wellen-Dunkelheits-Overlay */
+    #wellenDunkel {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 39;
+      background: rgba(0,0,0,0);
+      transition: background 1.5s ease;
+    }
+
+    /* Taschenlampen-Abwehr-Fortschrittsbalken (über Fadenkreuz) */
+    #abwehrBalkenRahmen {
+      position: absolute;
+      top: calc(50% - 36px);
+      left: 50%;
+      transform: translateX(-50%);
+      width: 80px;
+      height: 4px;
+      background: rgba(0,0,0,0.5);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 2px;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    #abwehrBalkenRahmen.aktiv { opacity: 1; }
+    #abwehrBalken {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #4488ff, #aaddff);
+      border-radius: 2px;
+      box-shadow: 0 0 6px #88aaff;
+      transition: width 0.1s linear;
+    }
+
     #klickenHinweis {
       position: fixed;
       bottom: 20px;
@@ -501,7 +579,13 @@
     <div id="fadenkreuz"></div>
     <div id="gefahrRand"></div>
     <div id="gefahrSchleier"></div>
+    <!-- Wellen-System HUD -->
+    <div id="wellenAnzeige"><div id="wellenText">DIE DUNKELHEIT ERWACHT</div></div>
+    <div id="abwehrBalkenRahmen"><div id="abwehrBalken"></div></div>
+    <div id="pulsCooldown">[LEERTASTE] Lichtpuls</div>
   </div>
+  <!-- Wellen-Dunkelheits-Overlay (unter Vignette) -->
+  <div id="wellenDunkel"></div>
 
   <!-- Startbildschirm -->
   <div class="overlay" id="startBildschirm">
@@ -511,6 +595,7 @@
       <span class="taste">W A S D</span> &nbsp;— Bewegen<br>
       <span class="taste">Maus</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;— Umsehen<br>
       <span class="taste">F</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;— Taschenlampe an/aus<br>
+      <span class="taste">Leertaste</span> — Lichtpuls (Abwehr)<br>
       <span class="taste">ESC</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;— Pause
     </div>
     <p style="color:#666; font-size:13px; margin-bottom:20px; font-style:italic;">
@@ -583,6 +668,33 @@
     letzterY: 0,       // letzter Y-Offset fuer sanften Uebergang
     letzterX: 0,       // letzter X-Offset
   };
+
+  // ----------------------------------------------------------------
+  // WELLEN-SYSTEM - Dunkelheitswellen (Survival-Runden)
+  // ----------------------------------------------------------------
+  const welle = {
+    aktiv: false,          // Laeuft gerade eine Welle?
+    phase: 'ruhig',        // 'ruhig' | 'ankuendigung' | 'aktiv' | 'abklingen'
+    timer: 0,              // Sekunden im aktuellen Zustand
+    naechsteWelle: 70 + Math.random() * 50,  // Sekunden bis zur ersten Welle
+    welleDauer: 0,         // Zufaellige Dauer der aktuellen Welle (20-40s)
+    rundenNummer: 0,       // Wie viele Wellen bisher
+    // Wellen-Schattenwesen (max 3, einfache Kugel-Silhouetten)
+    schatten: [],          // Array von { gruppe, abwehrTimer, widerstand, zielPos, tempo }
+    maxSchatten: 3,
+    // Taschenlampen-Abwehr-Tracking (pro Wesen)
+    abwehrZiel: null,      // aktuell anvisiertes Wesen
+    abwehrFortschritt: 0,  // 0-1, wie lange beleuchtet
+    // Lichtpuls-Faehigkeit
+    pulsVerfuegbar: true,
+    pulsCooldownTimer: 0,
+    pulsCooldownMax: 15,   // Sekunden Abklingzeit
+    // Nebel-Dichte waehrend Welle
+    wellenNebelDichte: 0.13,
+  };
+
+  // Wellenscatten-Farben / Modifikationen
+  const WELLEN_WIDERSTAND = [1.2, 1.8, 2.5]; // Sekunden bis Rueckzug
 
   // ----------------------------------------------------------------
   // THREE.JS GRUNDEINRICHTUNG - Szene, Kamera, Renderer
@@ -1015,6 +1127,7 @@
     droneStarten();
     spannungsDroneStarten();
     rumpelnStarten();
+    wellenDroneStarten();
 
     // Zufaellige Umgebungsgeraeusche planen
     astKnacksenPlanen();
@@ -1670,6 +1783,13 @@
         }
         break;
 
+      // Lichtpuls - schiebt Schatten zurueck (Abklingzeit 15s)
+      case 'Space':
+        if (spielLaeuft && !spielBeendet && !spielPausiert) {
+          lichtPulsAusloesen();
+        }
+        break;
+
       // Pause umschalten
       case 'Escape':
         if (spielLaeuft && !spielBeendet) {
@@ -2013,7 +2133,9 @@
     }
 
     // Normales Flackern: Basis +- kleines Rauschen
-    let intensitaet = TASCHENLAMPE_BASIS + (Math.random() - 0.5) * Math.random() * 0.6;
+    // Waehrend einer Welle: staerkeres Flackern und kuerze Blackouts
+    const wellenFlackerBonus = welle.phase === 'aktiv' ? 0.8 : 0;
+    let intensitaet = TASCHENLAMPE_BASIS + (Math.random() - 0.5) * Math.random() * (0.6 + wellenFlackerBonus);
 
     // Staerkeres Flackern wenn Monster nah (< 10 Einheiten)
     if (abstandZumMonster !== undefined && abstandZumMonster < 10) {
@@ -2753,6 +2875,422 @@
     });
   }
 
+  // ================================================================
+  // WELLEN-SYSTEM - Dunkelheitswellen / Survival-Runden
+  // ================================================================
+
+  // Audio: steigender Wellen-Drone (gesondert von den Haupt-Drones)
+  let wellenDroneGain = null;
+
+  function wellenDroneStarten() {
+    if (!audioKontext || wellenDroneGain) return;
+    const osc1 = audioKontext.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.value = 48;
+    const osc2 = audioKontext.createOscillator();
+    osc2.type = 'sawtooth';
+    osc2.frequency.value = 51.5; // leichte Schwebung
+    const filter = audioKontext.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 220;
+    wellenDroneGain = audioKontext.createGain();
+    wellenDroneGain.gain.value = 0;
+    osc1.connect(filter); osc2.connect(filter);
+    filter.connect(wellenDroneGain);
+    wellenDroneGain.connect(audioKontext.destination);
+    osc1.start(); osc2.start();
+  }
+
+  function wellenDroneLautstaerke(ziel, dauer) {
+    if (!wellenDroneGain || !audioKontext) return;
+    wellenDroneGain.gain.setTargetAtTime(ziel, audioKontext.currentTime, dauer);
+  }
+
+  // Lichtpuls-Ton: kurzes helles Rauschen
+  function lichtPulsGeraeusch() {
+    if (!audioKontext) return;
+    const jetzt = audioKontext.currentTime;
+    const src = audioKontext.createBufferSource();
+    src.buffer = rauschPuffer;
+    const filter = audioKontext.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 4000;
+    const gain = audioKontext.createGain();
+    gain.gain.setValueAtTime(0.18, jetzt);
+    gain.gain.exponentialRampToValueAtTime(0.001, jetzt + 0.25);
+    src.connect(filter); filter.connect(gain); gain.connect(audioKontext.destination);
+    src.start(jetzt); src.stop(jetzt + 0.26);
+  }
+
+  // Stille-Moment vor Angriff: Wind kurz abdaempfen
+  function stilleVorAngriff() {
+    if (!windKnoten || !audioKontext) return;
+    windKnoten.gain.setTargetAtTime(0.002, audioKontext.currentTime, 0.15);
+    setTimeout(() => {
+      if (windKnoten && audioKontext) {
+        windKnoten.gain.setTargetAtTime(0.05, audioKontext.currentTime, 0.6);
+      }
+    }, 1800);
+  }
+
+  // Einen Wellenschatten aus der Szene entfernen
+  function wellenSchattenEntfernen(s) {
+    if (s.gruppe) szene.remove(s.gruppe);
+  }
+
+  // Alle aktiven Wellenschatten entfernen
+  function alleWellenSchattenEntfernen() {
+    welle.schatten.forEach(s => wellenSchattenEntfernen(s));
+    welle.schatten = [];
+    welle.abwehrZiel = null;
+    welle.abwehrFortschritt = 0;
+  }
+
+  // Einen neuen Wellenschatten spawnen (dunkle Kugel-Silhouette, klein)
+  function wellenSchattenSpawnen() {
+    if (welle.schatten.length >= welle.maxSchatten) return;
+
+    // Ausserhalb des Blickfelds spawnen
+    const gruppe = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x000000, emissive: 0x080008,
+      roughness: 1, metalness: 0, transparent: true, opacity: 0,
+    });
+    // Koerper: dunkle ovale Silhouette
+    const koerper = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), mat);
+    koerper.scale.y = 1.6;
+    koerper.position.y = 0.9;
+    gruppe.add(koerper);
+    // Kleine leuchtende Augen
+    const augenMat = new THREE.MeshBasicMaterial({ color: 0xdd0000 });
+    const augeGeo = new THREE.SphereGeometry(0.06, 5, 5);
+    const auge1 = new THREE.Mesh(augeGeo, augenMat);
+    auge1.position.set(-0.18, 1.5, 0.5);
+    gruppe.add(auge1);
+    const auge2 = new THREE.Mesh(augeGeo, augenMat);
+    auge2.position.set(0.18, 1.5, 0.5);
+    gruppe.add(auge2);
+
+    // Spawn-Position: hinter/seitlich des Spielers, ausserhalb Blickfeld
+    let pos = new THREE.Vector3();
+    let versuche = 0;
+    do {
+      const winkel = Math.random() * Math.PI * 2;
+      const dist = 8 + Math.random() * 8;
+      pos.set(spieler.position.x + Math.cos(winkel) * dist, 0,
+              spieler.position.z + Math.sin(winkel) * dist);
+      versuche++;
+    } while (positionImBlickfeld(pos) && versuche < 25);
+
+    pos.x = Math.max(-37, Math.min(37, pos.x));
+    pos.z = Math.max(-37, Math.min(37, pos.z));
+    gruppe.position.copy(pos);
+    szene.add(gruppe);
+
+    // Zufaelliger Widerstand (wie lange Taschenlampe halten muss)
+    const widerstandIdx = Math.min(welle.rundenNummer, WELLEN_WIDERSTAND.length - 1);
+    const widerstand = WELLEN_WIDERSTAND[widerstandIdx] * (0.8 + Math.random() * 0.4);
+
+    welle.schatten.push({
+      gruppe,
+      material: mat,
+      abwehrTimer: 0,
+      widerstand,
+      tempo: 1.0 + Math.random() * 0.8 + welle.rundenNummer * 0.15,
+      rueckzugTimer: 0,   // > 0 = zieht sich zurueck
+      einblendenTimer: 0, // Einblendezeit
+      istEingeblendet: false,
+    });
+  }
+
+  // Lichtpuls ausloesen: alle Wellenschatten zurueckdraengen
+  function lichtPulsAusloesen() {
+    if (!welle.pulsVerfuegbar) return;
+    welle.pulsVerfuegbar = false;
+    welle.pulsCooldownTimer = welle.pulsCooldownMax;
+
+    lichtPulsGeraeusch();
+
+    // Kurze sehr helle Taschenlampe
+    if (taschenlampeAn) {
+      taschenlampe.intensity = TASCHENLAMPE_BASIS * 3.5;
+      setTimeout(() => { taschenlampe.intensity = TASCHENLAMPE_BASIS; }, 300);
+    }
+
+    // Alle Schatten zurueck
+    welle.schatten.forEach(s => {
+      s.rueckzugTimer = 4 + Math.random() * 2;
+    });
+
+    // Bildschirm-Aufblitzen
+    const vignEl = document.getElementById('vignette');
+    if (vignEl) {
+      vignEl.style.opacity = '0.1';
+      setTimeout(() => { vignEl.style.opacity = '0.7'; }, 250);
+    }
+  }
+
+  // Wellen-HUD aktualisieren
+  function wellenHudAktualisieren() {
+    const wellenEl = document.getElementById('wellenAnzeige');
+    const pulsEl = document.getElementById('pulsCooldown');
+    const abwehrRahmen = document.getElementById('abwehrBalkenRahmen');
+    const abwehrBar = document.getElementById('abwehrBalken');
+
+    // Wellen-Text
+    if (welle.phase === 'ankuendigung') {
+      wellenEl.classList.add('sichtbar');
+      document.getElementById('wellenText').textContent = 'DIE DUNKELHEIT ERWACHT';
+    } else if (welle.phase === 'aktiv') {
+      wellenEl.classList.add('sichtbar');
+      document.getElementById('wellenText').textContent = 'HALTE DURCH...';
+    } else {
+      wellenEl.classList.remove('sichtbar');
+    }
+
+    // Puls-Cooldown
+    if (spielLaeuft) {
+      pulsEl.classList.add('sichtbar');
+      if (welle.pulsVerfuegbar) {
+        pulsEl.classList.add('bereit');
+        pulsEl.textContent = '[LEERTASTE] Lichtpuls';
+      } else {
+        pulsEl.classList.remove('bereit');
+        const verbleibend = Math.ceil(welle.pulsCooldownTimer);
+        pulsEl.textContent = 'Puls: ' + verbleibend + 's';
+      }
+    } else {
+      pulsEl.classList.remove('sichtbar');
+    }
+
+    // Abwehr-Fortschrittsbalken (zeigt wie lange die Lampe auf einen Schatten gehalten wird)
+    if (welle.abwehrZiel && welle.abwehrFortschritt > 0) {
+      abwehrRahmen.classList.add('aktiv');
+      abwehrBar.style.width = (welle.abwehrFortschritt * 100).toFixed(1) + '%';
+    } else {
+      abwehrRahmen.classList.remove('aktiv');
+      abwehrBar.style.width = '0%';
+    }
+  }
+
+  // Haupt-Update des Wellen-Systems (wird jeden Frame aufgerufen)
+  function wellenSystemAktualisieren(deltaZeit, abstandZurHuette) {
+    if (!spielLaeuft || spielPausiert || spielBeendet) return;
+
+    // Puls-Cooldown herunterzaehlen
+    if (!welle.pulsVerfuegbar) {
+      welle.pulsCooldownTimer -= deltaZeit;
+      if (welle.pulsCooldownTimer <= 0) {
+        welle.pulsVerfuegbar = true;
+        welle.pulsCooldownTimer = 0;
+      }
+    }
+
+    welle.timer += deltaZeit;
+
+    // --- PHASEN-STEUERUNG ---
+    switch (welle.phase) {
+
+      case 'ruhig': {
+        // Countdown bis zur naechsten Welle
+        welle.naechsteWelle -= deltaZeit;
+        // Naehe zur Huette beschleunigt Wellen
+        const naeheFaktor = abstandZurHuette < 20 ? 1.5 : 1.0;
+        if (naeheFaktor > 1) welle.naechsteWelle -= deltaZeit * (naeheFaktor - 1);
+
+        if (welle.naechsteWelle <= 0) {
+          // Ankuendigung starten
+          welle.phase = 'ankuendigung';
+          welle.timer = 0;
+          stilleVorAngriff(); // kurze Stille
+          wellenDroneLautstaerke(0.04, 0.8);
+        }
+        break;
+      }
+
+      case 'ankuendigung': {
+        // 4 Sekunden Vorwarnung (Stille + Drone steigt)
+        if (welle.timer >= 4) {
+          welle.phase = 'aktiv';
+          welle.timer = 0;
+          welle.rundenNummer++;
+          // Wellendauer: 20-40s, kuerzer in fruehen Runden
+          welle.welleDauer = 20 + Math.random() * 20;
+          welle.maxSchatten = Math.min(3, 1 + Math.floor(welle.rundenNummer / 2));
+          wellenDroneLautstaerke(0.09, 0.5);
+          // Ersten Schatten spawnen
+          wellenSchattenSpawnen();
+          // Fog verdichten
+          szene.fog.density = welle.wellenNebelDichte;
+        }
+        break;
+      }
+
+      case 'aktiv': {
+        // Welle laeuft — Schatten verwalten
+        wellenSchattenAktualisieren(deltaZeit);
+
+        // Gelegentlich neue Schatten dazuspawnen (alle 8-12s)
+        if (Math.random() < deltaZeit * (1 / 10)) {
+          wellenSchattenSpawnen();
+        }
+
+        // Welle endet nach Ablauf der Zeit
+        if (welle.timer >= welle.welleDauer) {
+          welle.phase = 'abklingen';
+          welle.timer = 0;
+          alleWellenSchattenEntfernen();
+          wellenDroneLautstaerke(0, 1.5);
+          // Fog normalisieren
+          szene.fog.density = NEBEL_BASIS_DICHTE;
+        }
+        break;
+      }
+
+      case 'abklingen': {
+        // 8-15 Sekunden Ruhe nach der Welle
+        if (welle.timer >= 8 + Math.random() * 7) {
+          welle.phase = 'ruhig';
+          welle.timer = 0;
+          // Zeit bis zur naechsten Welle: 60-120s (kuerzer nahe Huette)
+          const basisKooldown = abstandZurHuette < 15 ? 45 : 70;
+          welle.naechsteWelle = basisKooldown + Math.random() * 50;
+        }
+        break;
+      }
+    }
+
+    // Wellen-HUD
+    wellenHudAktualisieren();
+
+    // Wellen-Dunkelheits-Overlay
+    const dunkelEl = document.getElementById('wellenDunkel');
+    if (dunkelEl) {
+      if (welle.phase === 'aktiv') {
+        dunkelEl.style.background = 'rgba(0,0,0,0.18)';
+      } else if (welle.phase === 'ankuendigung') {
+        dunkelEl.style.background = 'rgba(0,0,0,0.08)';
+      } else {
+        dunkelEl.style.background = 'rgba(0,0,0,0)';
+      }
+    }
+  }
+
+  // Einzelne Wellenschatten verhalten (Bewegung + Taschenlampen-Abwehr)
+  function wellenSchattenAktualisieren(deltaZeit) {
+    // Kamera-Vorwaerts fuer Abwehr-Check
+    const kameraVor = new THREE.Vector3(0, 0, -1).applyQuaternion(kamera.quaternion);
+    let naehestesAbwehrZiel = null;
+    let naehesterWinkel = 0;
+
+    welle.schatten = welle.schatten.filter(s => {
+      const g = s.gruppe;
+      if (!g) return false;
+
+      // Einblenden beim Spawn
+      if (!s.istEingeblendet) {
+        s.einblendenTimer += deltaZeit;
+        s.material.opacity = Math.min(0.92, s.einblendenTimer * 0.8);
+        if (s.einblendenTimer > 1.2) s.istEingeblendet = true;
+      }
+
+      const richtungZumSpieler = new THREE.Vector3(
+        spieler.position.x - g.position.x, 0,
+        spieler.position.z - g.position.z
+      );
+      const abstand = richtungZumSpieler.length();
+
+      // Schauen ob dieser Schatten im Lichtkegel ist
+      const richtungZumSchatten = new THREE.Vector3(
+        g.position.x - kamera.position.x, 0,
+        g.position.z - kamera.position.z
+      ).normalize();
+      const winkel = kameraVor.dot(richtungZumSchatten);
+      const imLicht = taschenlampeAn && !lampe.blackoutAktiv && winkel > 0.93 && abstand < 18;
+
+      if (imLicht && winkel > naehesterWinkel) {
+        naehesterWinkel = winkel;
+        naehestesAbwehrZiel = s;
+      }
+
+      // Rueckzug wenn beleuchtet oder nach Puls
+      if (s.rueckzugTimer > 0) {
+        s.rueckzugTimer -= deltaZeit;
+        // Zurueckbewegen
+        const weg = new THREE.Vector3(
+          g.position.x - spieler.position.x, 0,
+          g.position.z - spieler.position.z
+        ).normalize();
+        g.position.addScaledVector(weg, s.tempo * 1.8 * deltaZeit);
+        g.position.x = Math.max(-37, Math.min(37, g.position.x));
+        g.position.z = Math.max(-37, Math.min(37, g.position.z));
+        // Ausblenden beim Rueckzug
+        s.material.opacity = Math.max(0, s.material.opacity - deltaZeit * 0.5);
+        if (s.rueckzugTimer <= 0 && abstand > 12) {
+          // Neu positionieren weiter weg
+          szene.remove(g);
+          return false; // aus Liste entfernen
+        }
+        return true;
+      }
+
+      // Auf den Spieler zu bewegen (langsam + gelegentlicher Schub)
+      if (abstand > 1.5) {
+        richtungZumSpieler.normalize();
+        // Gelegentlicher schneller Schub (5% Chance pro Sekunde)
+        const schub = Math.random() < 0.05 * deltaZeit ? 4.0 : 1.0;
+        g.position.addScaledVector(richtungZumSpieler, s.tempo * schub * deltaZeit);
+        g.position.x = Math.max(-37, Math.min(37, g.position.x));
+        g.position.z = Math.max(-37, Math.min(37, g.position.z));
+      }
+
+      // Schatten schaut zum Spieler
+      g.lookAt(spieler.position.x, 0, spieler.position.z);
+
+      // Leichtes Pulsieren der Augen
+      g.traverse(obj => {
+        if (obj.isMesh && obj.material.color &&
+            obj.material.color.r > 0.5 && obj.material.color.g < 0.1) {
+          obj.material.emissiveIntensity = 0.5 + Math.sin(gesamtZeit * 5 + s.widerstand) * 0.3;
+        }
+      });
+
+      // Zu nah? (Verlust-Bedingung kommt vom Haupt-Monster, hier nur visuelle Panik)
+      if (abstand < 1.8 && s.istEingeblendet) {
+        // Stark flackern und Bildschirm erschuettern
+        kameraBob.letzterX += (Math.random() - 0.5) * 0.12;
+        kameraBob.letzterY += (Math.random() - 0.5) * 0.08;
+      }
+
+      return true; // Schatten in Liste behalten
+    });
+
+    // Taschenlampen-Abwehr verarbeiten
+    if (naehestesAbwehrZiel) {
+      welle.abwehrZiel = naehestesAbwehrZiel;
+      naehestesAbwehrZiel.abwehrTimer += deltaZeit;
+      welle.abwehrFortschritt = naehestesAbwehrZiel.abwehrTimer / naehestesAbwehrZiel.widerstand;
+
+      if (naehestesAbwehrZiel.abwehrTimer >= naehestesAbwehrZiel.widerstand) {
+        // Rueckzug ausloesen!
+        naehestesAbwehrZiel.rueckzugTimer = 5 + Math.random() * 3;
+        naehestesAbwehrZiel.abwehrTimer = 0;
+        welle.abwehrFortschritt = 0;
+        welle.abwehrZiel = null;
+      }
+    } else {
+      // Abwehr-Timer langsam zuruecksetzen wenn Lampe weggenommen
+      if (welle.abwehrZiel) {
+        welle.abwehrZiel.abwehrTimer = Math.max(0, welle.abwehrZiel.abwehrTimer - deltaZeit * 0.5);
+        welle.abwehrFortschritt = welle.abwehrZiel.abwehrTimer / welle.abwehrZiel.widerstand;
+        if (welle.abwehrZiel.abwehrTimer <= 0) {
+          welle.abwehrZiel = null;
+          welle.abwehrFortschritt = 0;
+        }
+      }
+    }
+  }
+
   // Boeses-Monster-System aktualisieren - pro Typ eigenes Verhalten
   function boesesMonsterAktualisieren(deltaZeit, abstandZumMonster, abstandZurHuette) {
     if (!spielLaeuft || spielPausiert || spielBeendet) return;
@@ -3225,6 +3763,21 @@
     kameraBob.phase = 0; kameraBob.swayPhase = 0;
     kameraBob.staerke = 0; kameraBob.letzterY = 0; kameraBob.letzterX = 0;
 
+    // Wellen-System zuruecksetzen
+    alleWellenSchattenEntfernen();
+    welle.aktiv = false;
+    welle.phase = 'ruhig';
+    welle.timer = 0;
+    welle.naechsteWelle = 70 + Math.random() * 50;
+    welle.rundenNummer = 0;
+    welle.maxSchatten = 3;
+    welle.pulsVerfuegbar = true;
+    welle.pulsCooldownTimer = 0;
+    wellenDroneLautstaerke(0, 0.1);
+    document.getElementById('wellenAnzeige').classList.remove('sichtbar');
+    document.getElementById('pulsCooldown').classList.remove('sichtbar', 'bereit');
+    document.getElementById('wellenDunkel').style.background = 'rgba(0,0,0,0)';
+
     tasten.w = tasten.a = tasten.s = tasten.d = false;
 
     taschenlampeAn = true;
@@ -3436,6 +3989,9 @@
 
     // Halluzinations-Entitaeten
     halluzinatioSystemAktualisieren(deltaZeit, abstandZumMonster || 999, abstandZurHuette);
+
+    // Wellen-System (Dunkelheitswellen / Survival-Runden)
+    wellenSystemAktualisieren(deltaZeit, abstandZurHuette);
 
     // Boese sekundaere Horror-Entitaeten
     boesesMonsterAktualisieren(deltaZeit, abstandZumMonster || 999, abstandZurHuette);
